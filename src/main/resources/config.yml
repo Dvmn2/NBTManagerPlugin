@@ -1,0 +1,23 @@
+settings:
+  # Plugin message language: "ru", "en" or "auto".
+  # "auto" uses the player's client locale; the console always gets English.
+  language: auto
+
+  # Maximum length of one name or lore line in characters, MiniMessage tags included (16..1024).
+  max-text-length: 256
+
+  # Maximum number of lore lines on one item (1..128).
+  max-lore-lines: 50
+
+  # Highest enchantment level an editor may set (1..255).
+  max-enchantment-level: 255
+
+  # Allow levels above the vanilla maximum, conflicting enchantments and enchantments
+  # the item cannot normally receive (true/false).
+  allow-unsafe-enchantments: true
+
+  # Make custom names and lore non-italic unless the text sets italic itself (true/false).
+  strip-default-italic: true
+
+  # Write one info line to the server log for every saved edit (true/false).
+  log-edits: true

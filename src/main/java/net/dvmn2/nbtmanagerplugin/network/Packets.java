@@ -1,0 +1,427 @@
+package net.dvmn2.nbtmanagerplugin.network;
+
+import net.dvmn2.nbtmanagerplugin.model.EditResult;
+import net.dvmn2.nbtmanagerplugin.model.ItemData;
+import net.dvmn2.nbtmanagerplugin.model.ItemPatch;
+import net.dvmn2.nbtmanagerplugin.model.PreviewRequest;
+import net.dvmn2.nbtmanagerplugin.model.Tab;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Encoders and decoders of every plugin-mod message. Used from any thread; stateless.
+ *
+ * <p>All messages start with {@code VarInt protocol}. Strings are {@code VarInt} byte length plus UTF-8.
+ * Floats and doubles are big-endian IEEE 754.
+ *
+ * <pre>
+ * S2C hello  (dvmn2:nbtm_hello)
+ *   VarInt protocol, VarInt tabMask, VarInt maxTextLength, VarInt maxLoreLines, VarInt maxEnchantLevel
+ *
+ * C2S open   (dvmn2:nbtm_open)
+ *   VarInt protocol, VarInt slot
+ *
+ * S2C item   (dvmn2:nbtm_item)
+ *   VarInt protocol, VarInt slot, VarLong fingerprint, VarInt tabMask, String itemType,
+ *   VarInt flagCount, String[] allFlags, then the sections General, Lore, Enchants, Attributes,
+ *   Tooltip, Data (see below)
+ *
+ * C2S save   (dvmn2:nbtm_save)
+ *   VarInt protocol, VarInt slot, VarLong fingerprint, VarInt sectionMask, then only the
+ *   sections whose tab bit is set, in the same order; the Data section is
+ *   VarInt setCount, DataEntry[] sets, VarInt removeCount, String[] removedKeys
+ *
+ * S2C result (dvmn2:nbtm_result)
+ *   VarInt protocol, VarInt resultId, String detail
+ *
+ * C2S preview (dvmn2:nbtm_preview_req)
+ *   VarInt protocol, VarInt requestId, VarInt count, { VarInt kind, String text }[]
+ *
+ * S2C preview (dvmn2:nbtm_preview_res)
+ *   VarInt protocol, VarInt requestId, VarInt count, String[] componentJson
+ *
+ * Sections
+ *   General:    Boolean hasCustomName, [String]; Boolean hasItemName, [String]; VarInt amount;
+ *               Boolean hasMaxStackSize, [VarInt]; Boolean damageable,
+ *               [VarInt damage, Boolean hasMaxDamage, [VarInt]]; Boolean unbreakable; VarInt glint;
+ *               String rarity; String itemModel; Boolean hasModelData,
+ *               [VarInt n, Float[n]; VarInt n, Boolean[n]; VarInt n, String[n]]
+ *   Lore:       VarInt n, String[n]
+ *   Enchants:   VarInt n, { String key, VarInt level }[n]; Boolean storedSupported,
+ *               [VarInt n, { String key, VarInt level }[n]]
+ *   Attributes: VarInt n, { String attribute, String id, Double amount, VarInt operation, String slot }[n]
+ *   Tooltip:    Boolean hideTooltip; VarInt n, String[n] flags
+ *   Data:       VarInt n, { String key, VarInt type, String value }[n]
+ * </pre>
+ */
+public final class Packets {
+
+    /** Returned by {@link #readOpen} for a malformed or foreign-version message. */
+    public static final int NO_SLOT = -1;
+
+    private Packets() {
+    }
+
+    private interface Body {
+        void write(DataOutputStream out) throws IOException;
+    }
+
+    // ---------- S2C encoding ----------
+
+    /** Encodes the hello message. */
+    public static byte[] hello(int tabMask, int maxTextLength, int maxLoreLines, int maxEnchantLevel) {
+        return Objects.requireNonNull(write(out -> {
+            Wire.writeVarInt(out, Channels.PROTOCOL);
+            Wire.writeVarInt(out, tabMask);
+            Wire.writeVarInt(out, maxTextLength);
+            Wire.writeVarInt(out, maxLoreLines);
+            Wire.writeVarInt(out, maxEnchantLevel);
+        }));
+    }
+
+    /**
+     * Encodes an item snapshot.
+     *
+     * @return the message, or null if the item does not fit the protocol limits
+     */
+    public static @Nullable byte[] item(int slot, long fingerprint, int tabMask, String itemType,
+            List<String> allFlags, ItemData data) {
+        return write(out -> {
+            Wire.writeVarInt(out, Channels.PROTOCOL);
+            Wire.writeVarInt(out, slot);
+            Wire.writeVarLong(out, fingerprint);
+            Wire.writeVarInt(out, tabMask);
+            Wire.writeString(out, itemType, Channels.MAX_ID_BYTES);
+            writeStrings(out, allFlags, Channels.MAX_FLAGS, Channels.MAX_ID_BYTES);
+            writeGeneral(out, Objects.requireNonNull(data.general()));
+            writeStrings(out, data.lore(), Channels.MAX_LORE_LINES, Channels.MAX_TEXT_BYTES);
+            writeEnchants(out, Objects.requireNonNull(data.enchants()));
+            writeAttributes(out, data.attributes());
+            writeTooltip(out, Objects.requireNonNull(data.tooltip()));
+            writeDataEntries(out, data.data());
+        });
+    }
+
+    /** Encodes an outcome; the detail is truncated to fit. */
+    public static byte[] result(EditResult result, String detail) {
+        return Objects.requireNonNull(write(out -> {
+            Wire.writeVarInt(out, Channels.PROTOCOL);
+            Wire.writeVarInt(out, result.getId());
+            Wire.writeString(out, truncate(detail, Channels.MAX_DETAIL_BYTES / 4), Channels.MAX_DETAIL_BYTES);
+        }));
+    }
+
+    /**
+     * Encodes rendered preview lines.
+     *
+     * @return the message, or null if a line does not fit the protocol limits
+     */
+    public static @Nullable byte[] previewReply(int requestId, List<String> componentJson) {
+        return write(out -> {
+            Wire.writeVarInt(out, Channels.PROTOCOL);
+            Wire.writeVarInt(out, requestId);
+            writeStrings(out, componentJson, Channels.MAX_PREVIEW_ENTRIES, Channels.MAX_JSON_BYTES);
+        });
+    }
+
+    // ---------- C2S decoding ----------
+
+    /** Decodes an open request; returns {@link #NO_SLOT} when it is malformed or of another version. */
+    public static int readOpen(byte[] message) {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(message))) {
+            if (Wire.readVarInt(in) != Channels.PROTOCOL) {
+                return NO_SLOT;
+            }
+            return Wire.readVarInt(in);
+        } catch (IOException ex) {
+            return NO_SLOT;
+        }
+    }
+
+    /** Decodes a save request; returns null when it is malformed or of another version. */
+    public static @Nullable ItemPatch readSave(byte[] message) {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(message))) {
+            if (Wire.readVarInt(in) != Channels.PROTOCOL) {
+                return null;
+            }
+            int slot = Wire.readVarInt(in);
+            long fingerprint = Wire.readVarLong(in);
+            int mask = Wire.readVarInt(in);
+            if ((mask & ~Tab.getAllMask()) != 0) {
+                return null;
+            }
+            ItemData.General general = Tab.GENERAL.isIn(mask) ? readGeneral(in) : null;
+            List<String> lore = Tab.LORE.isIn(mask)
+                    ? readStrings(in, Channels.MAX_LORE_LINES, Channels.MAX_TEXT_BYTES) : List.of();
+            ItemData.Enchants enchants = Tab.ENCHANTMENTS.isIn(mask) ? readEnchants(in) : null;
+            List<ItemData.AttributeEntry> attributes = Tab.ATTRIBUTES.isIn(mask) ? readAttributes(in) : List.of();
+            ItemData.Tooltip tooltip = Tab.TOOLTIP.isIn(mask) ? readTooltip(in) : null;
+            List<ItemData.DataEntry> data = List.of();
+            List<String> removed = List.of();
+            if (Tab.DATA.isIn(mask)) {
+                data = readDataEntries(in);
+                removed = readStrings(in, Channels.MAX_ENTRIES, Channels.MAX_ID_BYTES);
+            }
+            ItemData sections = new ItemData(general, lore, enchants, attributes, tooltip, data, removed);
+            return new ItemPatch(slot, fingerprint, mask, sections);
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
+    /** Decodes a preview request; returns null when it is malformed or of another version. */
+    public static @Nullable PreviewRequest readPreview(byte[] message) {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(message))) {
+            if (Wire.readVarInt(in) != Channels.PROTOCOL) {
+                return null;
+            }
+            int requestId = Wire.readVarInt(in);
+            int count = readCount(in, Channels.MAX_PREVIEW_ENTRIES);
+            List<PreviewRequest.Entry> entries = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                int kind = Wire.readVarInt(in);
+                entries.add(new PreviewRequest.Entry(kind, Wire.readString(in, Channels.MAX_TEXT_BYTES)));
+            }
+            return new PreviewRequest(requestId, List.copyOf(entries));
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
+    // ---------- Section writers ----------
+
+    private static void writeGeneral(DataOutputStream out, ItemData.General general) throws IOException {
+        writeOptionalString(out, general.customName(), Channels.MAX_TEXT_BYTES);
+        writeOptionalString(out, general.itemName(), Channels.MAX_TEXT_BYTES);
+        Wire.writeVarInt(out, general.amount());
+        Integer maxStackSize = general.maxStackSize();
+        out.writeBoolean(maxStackSize != null);
+        if (maxStackSize != null) {
+            Wire.writeVarInt(out, maxStackSize);
+        }
+        out.writeBoolean(general.damageable());
+        if (general.damageable()) {
+            Wire.writeVarInt(out, general.damage());
+            Integer maxDamage = general.maxDamage();
+            out.writeBoolean(maxDamage != null);
+            if (maxDamage != null) {
+                Wire.writeVarInt(out, maxDamage);
+            }
+        }
+        out.writeBoolean(general.unbreakable());
+        Wire.writeVarInt(out, general.glint());
+        Wire.writeString(out, general.rarity(), Channels.MAX_ID_BYTES);
+        Wire.writeString(out, general.itemModel(), Channels.MAX_ID_BYTES);
+        writeModelData(out, general.modelData());
+    }
+
+    private static void writeModelData(DataOutputStream out, @Nullable ItemData.ModelData model) throws IOException {
+        out.writeBoolean(model != null);
+        if (model == null) {
+            return;
+        }
+        writeCount(out, model.floats().size(), Channels.MAX_MODEL_VALUES);
+        for (float value : model.floats()) {
+            out.writeFloat(value);
+        }
+        writeCount(out, model.flags().size(), Channels.MAX_MODEL_VALUES);
+        for (boolean value : model.flags()) {
+            out.writeBoolean(value);
+        }
+        writeStrings(out, model.strings(), Channels.MAX_MODEL_VALUES, Channels.MAX_ID_BYTES);
+    }
+
+    private static void writeEnchants(DataOutputStream out, ItemData.Enchants enchants) throws IOException {
+        writeEnchantList(out, enchants.enchantments());
+        out.writeBoolean(enchants.storedSupported());
+        if (enchants.storedSupported()) {
+            writeEnchantList(out, enchants.stored());
+        }
+    }
+
+    private static void writeEnchantList(DataOutputStream out, List<ItemData.EnchantEntry> entries)
+            throws IOException {
+        writeCount(out, entries.size(), Channels.MAX_ENTRIES);
+        for (ItemData.EnchantEntry entry : entries) {
+            Wire.writeString(out, entry.key(), Channels.MAX_ID_BYTES);
+            Wire.writeVarInt(out, entry.level());
+        }
+    }
+
+    private static void writeAttributes(DataOutputStream out, List<ItemData.AttributeEntry> entries)
+            throws IOException {
+        writeCount(out, entries.size(), Channels.MAX_ENTRIES);
+        for (ItemData.AttributeEntry entry : entries) {
+            Wire.writeString(out, entry.attribute(), Channels.MAX_ID_BYTES);
+            Wire.writeString(out, entry.id(), Channels.MAX_ID_BYTES);
+            out.writeDouble(entry.amount());
+            Wire.writeVarInt(out, entry.operation());
+            Wire.writeString(out, entry.slot(), Channels.MAX_ID_BYTES);
+        }
+    }
+
+    private static void writeTooltip(DataOutputStream out, ItemData.Tooltip tooltip) throws IOException {
+        out.writeBoolean(tooltip.hideTooltip());
+        writeStrings(out, tooltip.flags(), Channels.MAX_FLAGS, Channels.MAX_ID_BYTES);
+    }
+
+    private static void writeDataEntries(DataOutputStream out, List<ItemData.DataEntry> entries)
+            throws IOException {
+        writeCount(out, entries.size(), Channels.MAX_ENTRIES);
+        for (ItemData.DataEntry entry : entries) {
+            Wire.writeString(out, entry.key(), Channels.MAX_ID_BYTES);
+            Wire.writeVarInt(out, entry.type());
+            Wire.writeString(out, entry.value(), Channels.MAX_VALUE_BYTES);
+        }
+    }
+
+    // ---------- Section readers ----------
+
+    private static ItemData.General readGeneral(DataInputStream in) throws IOException {
+        String customName = in.readBoolean() ? Wire.readString(in, Channels.MAX_TEXT_BYTES) : null;
+        String itemName = in.readBoolean() ? Wire.readString(in, Channels.MAX_TEXT_BYTES) : null;
+        int amount = Wire.readVarInt(in);
+        Integer maxStackSize = in.readBoolean() ? Wire.readVarInt(in) : null;
+        boolean damageable = in.readBoolean();
+        int damage = 0;
+        Integer maxDamage = null;
+        if (damageable) {
+            damage = Wire.readVarInt(in);
+            maxDamage = in.readBoolean() ? Wire.readVarInt(in) : null;
+        }
+        boolean unbreakable = in.readBoolean();
+        int glint = Wire.readVarInt(in);
+        String rarity = Wire.readString(in, Channels.MAX_ID_BYTES);
+        String itemModel = Wire.readString(in, Channels.MAX_ID_BYTES);
+        ItemData.ModelData modelData = in.readBoolean() ? readModelData(in) : null;
+        return new ItemData.General(customName, itemName, amount, maxStackSize, damageable, damage, maxDamage,
+                unbreakable, glint, rarity, itemModel, modelData);
+    }
+
+    private static ItemData.ModelData readModelData(DataInputStream in) throws IOException {
+        int floatCount = readCount(in, Channels.MAX_MODEL_VALUES);
+        List<Float> floats = new ArrayList<>(floatCount);
+        for (int i = 0; i < floatCount; i++) {
+            floats.add(in.readFloat());
+        }
+        int flagCount = readCount(in, Channels.MAX_MODEL_VALUES);
+        List<Boolean> flags = new ArrayList<>(flagCount);
+        for (int i = 0; i < flagCount; i++) {
+            flags.add(in.readBoolean());
+        }
+        List<String> strings = readStrings(in, Channels.MAX_MODEL_VALUES, Channels.MAX_ID_BYTES);
+        return new ItemData.ModelData(List.copyOf(floats), List.copyOf(flags), strings);
+    }
+
+    private static ItemData.Enchants readEnchants(DataInputStream in) throws IOException {
+        List<ItemData.EnchantEntry> enchantments = readEnchantList(in);
+        boolean storedSupported = in.readBoolean();
+        List<ItemData.EnchantEntry> stored = storedSupported ? readEnchantList(in) : List.of();
+        return new ItemData.Enchants(enchantments, storedSupported, stored);
+    }
+
+    private static List<ItemData.EnchantEntry> readEnchantList(DataInputStream in) throws IOException {
+        int count = readCount(in, Channels.MAX_ENTRIES);
+        List<ItemData.EnchantEntry> entries = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String key = Wire.readString(in, Channels.MAX_ID_BYTES);
+            entries.add(new ItemData.EnchantEntry(key, Wire.readVarInt(in)));
+        }
+        return List.copyOf(entries);
+    }
+
+    private static List<ItemData.AttributeEntry> readAttributes(DataInputStream in) throws IOException {
+        int count = readCount(in, Channels.MAX_ENTRIES);
+        List<ItemData.AttributeEntry> entries = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String attribute = Wire.readString(in, Channels.MAX_ID_BYTES);
+            String id = Wire.readString(in, Channels.MAX_ID_BYTES);
+            double amount = in.readDouble();
+            int operation = Wire.readVarInt(in);
+            String slot = Wire.readString(in, Channels.MAX_ID_BYTES);
+            entries.add(new ItemData.AttributeEntry(attribute, id, amount, operation, slot));
+        }
+        return List.copyOf(entries);
+    }
+
+    private static ItemData.Tooltip readTooltip(DataInputStream in) throws IOException {
+        boolean hideTooltip = in.readBoolean();
+        return new ItemData.Tooltip(hideTooltip, readStrings(in, Channels.MAX_FLAGS, Channels.MAX_ID_BYTES));
+    }
+
+    private static List<ItemData.DataEntry> readDataEntries(DataInputStream in) throws IOException {
+        int count = readCount(in, Channels.MAX_ENTRIES);
+        List<ItemData.DataEntry> entries = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String key = Wire.readString(in, Channels.MAX_ID_BYTES);
+            int type = Wire.readVarInt(in);
+            entries.add(new ItemData.DataEntry(key, type, Wire.readString(in, Channels.MAX_VALUE_BYTES)));
+        }
+        return List.copyOf(entries);
+    }
+
+    // ---------- Helpers ----------
+
+    private static @Nullable byte[] write(Body body) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            body.write(out);
+        } catch (IOException ex) {
+            // A limit was exceeded; the caller reports that the data does not fit the protocol.
+            return null;
+        }
+        return bytes.toByteArray();
+    }
+
+    private static void writeOptionalString(DataOutputStream out, @Nullable String value, int maxBytes)
+            throws IOException {
+        out.writeBoolean(value != null);
+        if (value != null) {
+            Wire.writeString(out, value, maxBytes);
+        }
+    }
+
+    private static void writeStrings(DataOutputStream out, List<String> values, int maxCount, int maxBytes)
+            throws IOException {
+        writeCount(out, values.size(), maxCount);
+        for (String value : values) {
+            Wire.writeString(out, value, maxBytes);
+        }
+    }
+
+    private static void writeCount(DataOutputStream out, int count, int max) throws IOException {
+        if (count > max) {
+            throw new IOException("Collection larger than " + max);
+        }
+        Wire.writeVarInt(out, count);
+    }
+
+    private static List<String> readStrings(DataInputStream in, int maxCount, int maxBytes) throws IOException {
+        int count = readCount(in, maxCount);
+        List<String> values = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            values.add(Wire.readString(in, maxBytes));
+        }
+        return List.copyOf(values);
+    }
+
+    private static int readCount(DataInputStream in, int max) throws IOException {
+        int count = Wire.readVarInt(in);
+        if (count < 0 || count > max) {
+            throw new IOException("Collection size out of range: " + count);
+        }
+        return count;
+    }
+
+    private static String truncate(String text, int maxChars) {
+        return text.length() <= maxChars ? text : text.substring(0, maxChars);
+    }
+}

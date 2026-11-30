@@ -1,0 +1,47 @@
+name: NBTManagerPlugin
+description: Server side of the NBTManager item editor for administrators.
+version: '${version}'
+
+main: net.dvmn2.nbtmanagerplugin.NBTManagerPlugin
+api-version: '1.21'
+load: POSTWORLD
+
+authors: [ DVMN2 ]
+
+permissions:
+  nbtmanager.use:
+    description: Open the item editor and use /nbtmanager
+    default: op
+  nbtmanager.reload:
+    description: Use /nbtmanager reload
+    default: op
+  nbtmanager.edit.general:
+    description: Edit names, amount, durability, model and other general item properties
+    default: op
+  nbtmanager.edit.lore:
+    description: Edit item lore
+    default: op
+  nbtmanager.edit.enchantments:
+    description: Edit item enchantments
+    default: op
+  nbtmanager.edit.attributes:
+    description: Edit item attribute modifiers
+    default: op
+  nbtmanager.edit.tooltip:
+    description: Edit item tooltip visibility flags
+    default: op
+  nbtmanager.edit.data:
+    description: Edit persistent data entries of an item
+    default: op
+  nbtmanager.admin:
+    description: All administrative NBTManager permissions
+    default: op
+    children:
+      nbtmanager.use: true
+      nbtmanager.reload: true
+      nbtmanager.edit.general: true
+      nbtmanager.edit.lore: true
+      nbtmanager.edit.enchantments: true
+      nbtmanager.edit.attributes: true
+      nbtmanager.edit.tooltip: true
+      nbtmanager.edit.data: true
