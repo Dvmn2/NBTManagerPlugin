@@ -26,7 +26,8 @@ public final class Lang {
         EDIT_INVALID_SLOT,
         EDIT_EMPTY_ITEM,
         EDIT_INVALID_DATA,
-        EDIT_CANCELLED
+        EDIT_CANCELLED,
+        EDIT_NOT_CREATIVE
     }
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
@@ -60,6 +61,9 @@ public final class Lang {
         put(Key.EDIT_CANCELLED,
                 "<red>Правка отменена другим плагином.",
                 "<red>The edit was cancelled by another plugin.");
+        put(Key.EDIT_NOT_CREATIVE,
+                "<red>Предметы можно редактировать только в творческом режиме.",
+                "<red>Items can be edited only in creative mode.");
         verify();
     }
 

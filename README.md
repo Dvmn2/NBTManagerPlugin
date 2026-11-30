@@ -4,7 +4,7 @@ Paper plugin that validates and stores item edits made in the NBTManager editor.
 
 ## Requirements
 - Minecraft 1.21.11, Paper, Java 21
-- Companion mod `NBTManager` 1.0.0 (required for any editing; the plugin does nothing for players without it)
+- Companion mod `NBTManager` 2.0.0 (required for any editing; the plugin does nothing for players without it)
 
 ## Build and run
 ```bash
@@ -63,17 +63,17 @@ public void onEdit(PlayerItemEditEvent event) {
 ```
 
 ## Protocol
-Current protocol version: 1. The format of every message is documented in the Javadoc of `Packets`.
+Current protocol version: 2. The format of every message is documented in the Javadoc of `Packets`.
 
 | Channel | Direction | Protocol | Purpose |
 |---|---|---|---|
-| `dvmn2:nbtm_hello` | S2C | 1 | permitted tabs and limits (visual only) |
-| `dvmn2:nbtm_open` | C2S | 1 | open the editor on a slot |
-| `dvmn2:nbtm_item` | S2C | 1 | full item snapshot |
-| `dvmn2:nbtm_save` | C2S | 1 | edited sections |
-| `dvmn2:nbtm_result` | S2C | 1 | outcome of open or save |
-| `dvmn2:nbtm_preview_req` | C2S | 1 | request to render editor text |
-| `dvmn2:nbtm_preview_res` | S2C | 1 | rendered text as component JSON |
+| `dvmn2:nbtm_hello` | S2C | 2 | permitted tabs and limits (visual only) |
+| `dvmn2:nbtm_open` | C2S | 2 | open the editor on a slot |
+| `dvmn2:nbtm_item` | S2C | 2 | full item snapshot |
+| `dvmn2:nbtm_save` | C2S | 2 | edited sections |
+| `dvmn2:nbtm_result` | S2C | 2 | outcome of open or save |
+| `dvmn2:nbtm_preview_req` | C2S | 2 | request to render editor text |
+| `dvmn2:nbtm_preview_res` | S2C | 2 | rendered text as component JSON |
 
 A message with another protocol number is ignored (`fine` log on the server). Any format change bumps `Channels.PROTOCOL` here and `NBTManagerProtocol.PROTOCOL` in the mod.
 
@@ -84,7 +84,7 @@ A message with another protocol number is ignored (`fine` log on the server). An
 - Paper API only. Editing goes through `ItemMeta`; raw component or SNBT editing is impossible without NMS. Persistent data is edited through `PersistentDataContainer` for the types string, int, long, double, float, short and byte. Entries of other types are neither shown nor touched.
 - A save patch only ever removes persistent data keys the client names explicitly, so entries the editor could not show survive an edit.
 - The fingerprint is the first 64 bits of the SHA-256 of `ItemStack#serializeAsBytes()`. Any change to the item in the slot makes a later save fail with `STALE`.
-- Editing is limited to the player's own inventory (slots 0-40). Container windows are not supported because Paper exposes no window id to verify them.
+- Editing is limited to players in creative mode (checked on open and again on save, answer `NOT_CREATIVE`) and to the player's own inventory (slots 0-40). Container windows are not supported because Paper exposes no window id to verify them.
 - Items whose text, lore or entry counts exceed the protocol limits (`Channels.MAX_*`) cannot be opened in the editor.
 - Texts are MiniMessage. With `settings.strip-default-italic` the italic that vanilla adds is switched off for custom names and lore unless the text sets italic itself; the editor hides that implicit `<!italic>` when showing an item.
 - Attribute modifiers set through the editor replace the item's default attributes, as in vanilla.

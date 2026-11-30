@@ -14,6 +14,7 @@ import net.dvmn2.nbtmanagerplugin.network.Packets;
 import net.dvmn2.nbtmanagerplugin.util.ItemFingerprint;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.messaging.Messenger;
@@ -85,6 +86,10 @@ public final class ItemEditManager {
             respond(player, EditResult.NO_PERMISSION, "", slot);
             return;
         }
+        if (!isCreative(player)) {
+            respond(player, EditResult.NOT_CREATIVE, "", slot);
+            return;
+        }
         EditResult slotCheck = checkSlot(slot);
         if (slotCheck != EditResult.SUCCESS) {
             respond(player, slotCheck, "", slot);
@@ -110,6 +115,10 @@ public final class ItemEditManager {
         int allowed = effectiveTabMask(player);
         if (allowed == 0 || (patch.sectionMask() & ~allowed) != 0) {
             respond(player, EditResult.NO_PERMISSION, "", slot);
+            return;
+        }
+        if (!isCreative(player)) {
+            respond(player, EditResult.NOT_CREATIVE, "", slot);
             return;
         }
         EditResult slotCheck = checkSlot(slot);
@@ -190,6 +199,11 @@ public final class ItemEditManager {
         return mask;
     }
 
+    /** Editing is limited to creative mode; checked again on save, because the mode can change meanwhile. */
+    private static boolean isCreative(Player player) {
+        return player.getGameMode() == GameMode.CREATIVE;
+    }
+
     private EditResult checkSlot(int slot) {
         return slot < FIRST_SLOT || slot > Channels.MAX_SLOT ? EditResult.INVALID_SLOT : EditResult.SUCCESS;
     }
@@ -221,6 +235,7 @@ public final class ItemEditManager {
             case EMPTY_ITEM -> Lang.Key.EDIT_EMPTY_ITEM;
             case INVALID_DATA -> Lang.Key.EDIT_INVALID_DATA;
             case CANCELLED -> Lang.Key.EDIT_CANCELLED;
+            case NOT_CREATIVE -> Lang.Key.EDIT_NOT_CREATIVE;
         };
     }
 

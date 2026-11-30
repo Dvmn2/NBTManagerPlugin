@@ -8,7 +8,8 @@ public enum EditResult {
     INVALID_SLOT(3),
     EMPTY_ITEM(4),
     INVALID_DATA(5),
-    CANCELLED(6);
+    CANCELLED(6),
+    NOT_CREATIVE(7);
 
     private final int id;
 

@@ -1,11 +1,12 @@
 # NBTManagerPlugin
 
-Paper plugin that lets administrators edit items from their inventory in a graphical editor and checks every change on the server.
+Paper plugin that lets administrators edit items from their creative inventory in a graphical editor and checks every change on the server.
 
 ## Features
 - Edit custom name, item name, amount, durability, unbreakable, enchantment glint, rarity, item model and custom model data
 - Edit lore, enchantments (and stored enchantments on books), attribute modifiers, tooltip visibility and persistent data entries
 - Separate permission for every editor tab
+- Editing works only for players in creative mode
 - Edits are validated on the server; an item that changed while the editor was open is not overwritten
 - Other plugins can veto an edit through the `PlayerItemEditEvent` event
 - Messages in Russian and English
@@ -67,10 +68,11 @@ settings:
 The plugin creates only `config.yml`. It stores no other data; there is nothing to back up or reset beyond deleting the config to restore defaults.
 
 ## Companion mod
-The Fabric client mod `NBTManager` adds the editor window: the administrator holds a modifier key and left-clicks an item in the inventory. Without the mod the plugin does nothing for that player. Limits from `config.yml` are sent to the mod so its input fields match the server.
+The Fabric client mod `NBTManager` adds the editor window: the administrator presses Ctrl+Space over an item in the creative inventory. Without the mod the plugin does nothing for that player. Limits from `config.yml` are sent to the mod so its input fields match the server.
 
 ## Troubleshooting
-- **Nothing opens on click:** the player needs the mod, `nbtmanager.use` and at least one `nbtmanager.edit.*` permission. After changing permissions, rejoin or run `/nbtmanager reload`.
+- **Nothing opens on Ctrl+Space:** the player needs the mod, creative mode, `nbtmanager.use` and at least one `nbtmanager.edit.*` permission. After changing permissions, rejoin or run `/nbtmanager reload`.
+- **"Items can be edited only in creative mode":** the player left creative mode; switch back and open the editor again.
 - **"The item changed while you were editing it":** the item in the slot changed after the editor opened. Open the editor again.
 - **"Invalid data" with a reason:** the server rejected a value, for example an unknown enchantment or a level above `settings.max-enchantment-level`.
 - **An item cannot be opened:** its texts or lists exceed the editor's size limits.
@@ -80,7 +82,7 @@ All rights reserved.
 
 ## Русский
 
-Плагин Paper, который позволяет администраторам редактировать предметы из инвентаря в графическом редакторе и проверяет каждое изменение на сервере.
+Плагин Paper, который позволяет администраторам редактировать предметы из инвентаря в графическом редакторе (только в творческом режиме) и проверяет каждое изменение на сервере.
 
 ### Возможности
 - Название, имя предмета, количество, прочность, неразрушимость, свечение, редкость, модель предмета и данные модели
@@ -106,6 +108,6 @@ All rights reserved.
 Ключи `config.yml` и их значения описаны в таблице выше. Плагин не хранит других данных.
 
 ### Решение проблем
-- Ничего не открывается: нужны мод, право `nbtmanager.use` и хотя бы одно право `nbtmanager.edit.*`.
+- Ничего не открывается: нужны мод, творческий режим, право `nbtmanager.use` и хотя бы одно право `nbtmanager.edit.*`.
 - «Предмет изменился»: откройте редактор заново.
 - «Некорректные данные»: сервер отклонил значение, причина указана в сообщении.
