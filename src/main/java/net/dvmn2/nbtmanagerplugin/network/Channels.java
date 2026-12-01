@@ -9,7 +9,7 @@ package net.dvmn2.nbtmanagerplugin.network;
 public final class Channels {
 
     /** Protocol version; the first field of every message. */
-    public static final int PROTOCOL = 2;
+    public static final int PROTOCOL = 3;
 
     /** S2C: editor availability and limits. */
     public static final String HELLO = "dvmn2:nbtm_hello";

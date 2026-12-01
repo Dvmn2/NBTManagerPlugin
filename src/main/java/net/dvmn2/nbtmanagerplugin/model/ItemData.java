@@ -12,7 +12,7 @@ import java.util.List;
  * the other sections hold empty defaults and MUST NOT be read.
  *
  * @param general      general properties
- * @param lore         lore lines in MiniMessage
+ * @param lore         custom name and lore lines
  * @param enchants     enchantments
  * @param attributes   explicit attribute modifiers
  * @param tooltip      tooltip visibility
@@ -21,7 +21,7 @@ import java.util.List;
  */
 public record ItemData(
         @Nullable General general,
-        List<String> lore,
+        @Nullable Lore lore,
         @Nullable Enchants enchants,
         List<AttributeEntry> attributes,
         @Nullable Tooltip tooltip,
@@ -31,7 +31,6 @@ public record ItemData(
     /**
      * General item properties.
      *
-     * @param customName   custom name in MiniMessage, or null when absent
      * @param itemName     item name in MiniMessage, or null when absent
      * @param amount       stack size
      * @param maxStackSize explicit maximum stack size, or null for the item default
@@ -45,7 +44,6 @@ public record ItemData(
      * @param modelData    custom model data values, or null when absent
      */
     public record General(
-            @Nullable String customName,
             @Nullable String itemName,
             int amount,
             @Nullable Integer maxStackSize,
@@ -57,6 +55,15 @@ public record ItemData(
             String rarity,
             String itemModel,
             @Nullable ModelData modelData) {
+    }
+
+    /**
+     * Content of the Lore tab.
+     *
+     * @param customName custom name in MiniMessage, or null when absent
+     * @param lines      lore lines in MiniMessage
+     */
+    public record Lore(@Nullable String customName, List<String> lines) {
     }
 
     /** Custom model data values. */

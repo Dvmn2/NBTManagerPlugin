@@ -84,7 +84,7 @@ public final class ItemPatchApplier {
         if (Tab.GENERAL.isIn(mask) && data.general() != null) {
             error = applyGeneral(meta, data.general(), settings);
         }
-        if (error == null && Tab.LORE.isIn(mask)) {
+        if (error == null && Tab.LORE.isIn(mask) && data.lore() != null) {
             error = applyLore(meta, data.lore(), settings);
         }
         if (error == null && Tab.ENCHANTMENTS.isIn(mask) && data.enchants() != null) {
@@ -114,14 +114,11 @@ public final class ItemPatchApplier {
 
     private static @Nullable String applyGeneral(ItemMeta meta, ItemData.General general,
             NBTManagerSettings settings) {
-        String error = checkText(general.customName(), "custom name", settings);
-        if (error == null) {
-            error = checkText(general.itemName(), "item name", settings);
-        }
+        String error = checkText(general.itemName(), "item name", settings);
         if (error != null) {
             return error;
         }
-        applyNames(meta, general, settings);
+        applyItemName(meta, general, settings);
         error = applyStackAndDurability(meta, general);
         if (error == null) {
             error = applyAppearance(meta, general);
@@ -129,14 +126,10 @@ public final class ItemPatchApplier {
         return error;
     }
 
-    private static void applyNames(ItemMeta meta, ItemData.General general, NBTManagerSettings settings) {
-        String customName = general.customName();
+    private static void applyItemName(ItemMeta meta, ItemData.General general, NBTManagerSettings settings) {
         String itemName = general.itemName();
-        boolean strip = settings.stripDefaultItalic();
-        meta.displayName(customName == null
-                ? null : RichText.parse(customName, RichText.Kind.CUSTOM_NAME, strip));
         meta.itemName(itemName == null
-                ? null : RichText.parse(itemName, RichText.Kind.ITEM_NAME, strip));
+                ? null : RichText.parse(itemName, RichText.Kind.ITEM_NAME, settings.stripDefaultItalic()));
     }
 
     private static @Nullable String applyStackAndDurability(ItemMeta meta, ItemData.General general) {
@@ -229,18 +222,26 @@ public final class ItemPatchApplier {
 
     // ---------- Lore ----------
 
-    private static @Nullable String applyLore(ItemMeta meta, List<String> lines, NBTManagerSettings settings) {
+    private static @Nullable String applyLore(ItemMeta meta, ItemData.Lore section, NBTManagerSettings settings) {
+        List<String> lines = section.lines();
         if (lines.size() > settings.maxLoreLines()) {
             return "too many lore lines (max " + settings.maxLoreLines() + ")";
         }
+        String customName = section.customName();
+        String error = checkText(customName, "custom name", settings);
+        if (error != null) {
+            return error;
+        }
         List<Component> lore = new ArrayList<>(lines.size());
         for (String line : lines) {
-            String error = checkText(line, "lore line", settings);
+            error = checkText(line, "lore line", settings);
             if (error != null) {
                 return error;
             }
             lore.add(RichText.parse(line, RichText.Kind.LORE, settings.stripDefaultItalic()));
         }
+        meta.displayName(customName == null
+                ? null : RichText.parse(customName, RichText.Kind.CUSTOM_NAME, settings.stripDefaultItalic()));
         meta.lore(lore.isEmpty() ? null : lore);
         return null;
     }

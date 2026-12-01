@@ -62,9 +62,6 @@ public final class ItemSnapshotFactory {
     }
 
     private static ItemData.General general(ItemStack item, ItemMeta meta, boolean strip) {
-        Component customName = meta.displayName();
-        String customNameText = customName == null
-                ? null : RichText.serialize(customName, RichText.Kind.CUSTOM_NAME, strip);
         String itemNameText = meta.hasItemName()
                 ? RichText.serialize(meta.itemName(), RichText.Kind.ITEM_NAME, strip) : null;
         Integer maxStackSize = meta.hasMaxStackSize() ? meta.getMaxStackSize() : null;
@@ -78,7 +75,7 @@ public final class ItemSnapshotFactory {
             maxDamage = durability.hasMaxDamage() ? durability.getMaxDamage() : null;
         }
 
-        return new ItemData.General(customNameText, itemNameText, item.getAmount(), maxStackSize,
+        return new ItemData.General(itemNameText, item.getAmount(), maxStackSize,
                 damageable, damage, maxDamage, meta.isUnbreakable(), glint(meta).getId(),
                 meta.hasRarity() ? meta.getRarity().name().toLowerCase(Locale.ROOT) : "",
                 meta.hasItemModel() ? meta.getItemModel().asString() : "",
@@ -103,16 +100,19 @@ public final class ItemSnapshotFactory {
                 List.copyOf(component.getStrings()));
     }
 
-    private static List<String> lore(ItemMeta meta, boolean strip) {
+    private static ItemData.Lore lore(ItemMeta meta, boolean strip) {
+        Component customName = meta.displayName();
+        String customNameText = customName == null
+                ? null : RichText.serialize(customName, RichText.Kind.CUSTOM_NAME, strip);
         List<Component> lore = meta.lore();
         if (lore == null) {
-            return List.of();
+            return new ItemData.Lore(customNameText, List.of());
         }
         List<String> lines = new ArrayList<>(lore.size());
         for (Component line : lore) {
             lines.add(RichText.serialize(line, RichText.Kind.LORE, strip));
         }
-        return List.copyOf(lines);
+        return new ItemData.Lore(customNameText, List.copyOf(lines));
     }
 
     private static ItemData.Enchants enchants(ItemMeta meta) {

@@ -3,8 +3,8 @@
 Paper plugin that lets administrators edit items from their creative inventory in a graphical editor and checks every change on the server.
 
 ## Features
-- Edit custom name, item name, amount, durability, unbreakable, enchantment glint, rarity, item model and custom model data
-- Edit lore, enchantments (and stored enchantments on books), attribute modifiers, tooltip visibility and persistent data entries
+- Edit item name, amount, durability, unbreakable, enchantment glint, rarity, item model and custom model data
+- Edit custom name and lore, enchantments (and stored enchantments on books), attribute modifiers, tooltip visibility and persistent data entries
 - Separate permission for every editor tab
 - Editing works only for players in creative mode
 - Edits are validated on the server; an item that changed while the editor was open is not overwritten
@@ -30,8 +30,8 @@ Paper plugin that lets administrators edit items from their creative inventory i
 |---|---|---|
 | `nbtmanager.use` | op | Open the editor; required for everything else |
 | `nbtmanager.reload` | op | Use `/nbtmanager reload` |
-| `nbtmanager.edit.general` | op | Edit names, amount, durability, model and other general properties |
-| `nbtmanager.edit.lore` | op | Edit lore |
+| `nbtmanager.edit.general` | op | Edit item name, amount, durability, model and other general properties |
+| `nbtmanager.edit.lore` | op | Edit custom name and lore |
 | `nbtmanager.edit.enchantments` | op | Edit enchantments |
 | `nbtmanager.edit.attributes` | op | Edit attribute modifiers |
 | `nbtmanager.edit.tooltip` | op | Edit tooltip visibility |
@@ -85,8 +85,8 @@ All rights reserved.
 Плагин Paper, который позволяет администраторам редактировать предметы из инвентаря в графическом редакторе (только в творческом режиме) и проверяет каждое изменение на сервере.
 
 ### Возможности
-- Название, имя предмета, количество, прочность, неразрушимость, свечение, редкость, модель предмета и данные модели
-- Описание, зачарования (и хранимые зачарования книг), модификаторы атрибутов, скрытие подсказки и записи постоянных данных
+- Имя предмета, количество, прочность, неразрушимость, свечение, редкость, модель предмета и данные модели
+- Название и описание, зачарования (и хранимые зачарования книг), модификаторы атрибутов, скрытие подсказки и записи постоянных данных
 - Отдельное право на каждую вкладку редактора
 - Сервер проверяет все правки; предмет, изменившийся при открытом редакторе, не перезаписывается
 - Другие плагины могут запретить правку через событие `PlayerItemEditEvent`

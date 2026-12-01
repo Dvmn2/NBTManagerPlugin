@@ -49,12 +49,12 @@ import java.util.Objects;
  *   VarInt protocol, VarInt requestId, VarInt count, String[] componentJson
  *
  * Sections
- *   General:    Boolean hasCustomName, [String]; Boolean hasItemName, [String]; VarInt amount;
+ *   General:    Boolean hasItemName, [String]; VarInt amount;
  *               Boolean hasMaxStackSize, [VarInt]; Boolean damageable,
  *               [VarInt damage, Boolean hasMaxDamage, [VarInt]]; Boolean unbreakable; VarInt glint;
  *               String rarity; String itemModel; Boolean hasModelData,
  *               [VarInt n, Float[n]; VarInt n, Boolean[n]; VarInt n, String[n]]
- *   Lore:       VarInt n, String[n]
+ *   Lore:       Boolean hasCustomName, [String]; VarInt n, String[n] lines
  *   Enchants:   VarInt n, { String key, VarInt level }[n]; Boolean storedSupported,
  *               [VarInt n, { String key, VarInt level }[n]]
  *   Attributes: VarInt n, { String attribute, String id, Double amount, VarInt operation, String slot }[n]
@@ -102,7 +102,7 @@ public final class Packets {
             Wire.writeString(out, itemType, Channels.MAX_ID_BYTES);
             writeStrings(out, allFlags, Channels.MAX_FLAGS, Channels.MAX_ID_BYTES);
             writeGeneral(out, Objects.requireNonNull(data.general()));
-            writeStrings(out, data.lore(), Channels.MAX_LORE_LINES, Channels.MAX_TEXT_BYTES);
+            writeLore(out, Objects.requireNonNull(data.lore()));
             writeEnchants(out, Objects.requireNonNull(data.enchants()));
             writeAttributes(out, data.attributes());
             writeTooltip(out, Objects.requireNonNull(data.tooltip()));
@@ -159,8 +159,7 @@ public final class Packets {
                 return null;
             }
             ItemData.General general = Tab.GENERAL.isIn(mask) ? readGeneral(in) : null;
-            List<String> lore = Tab.LORE.isIn(mask)
-                    ? readStrings(in, Channels.MAX_LORE_LINES, Channels.MAX_TEXT_BYTES) : List.of();
+            ItemData.Lore lore = Tab.LORE.isIn(mask) ? readLore(in) : null;
             ItemData.Enchants enchants = Tab.ENCHANTMENTS.isIn(mask) ? readEnchants(in) : null;
             List<ItemData.AttributeEntry> attributes = Tab.ATTRIBUTES.isIn(mask) ? readAttributes(in) : List.of();
             ItemData.Tooltip tooltip = Tab.TOOLTIP.isIn(mask) ? readTooltip(in) : null;
@@ -199,7 +198,6 @@ public final class Packets {
     // ---------- Section writers ----------
 
     private static void writeGeneral(DataOutputStream out, ItemData.General general) throws IOException {
-        writeOptionalString(out, general.customName(), Channels.MAX_TEXT_BYTES);
         writeOptionalString(out, general.itemName(), Channels.MAX_TEXT_BYTES);
         Wire.writeVarInt(out, general.amount());
         Integer maxStackSize = general.maxStackSize();
@@ -221,6 +219,11 @@ public final class Packets {
         Wire.writeString(out, general.rarity(), Channels.MAX_ID_BYTES);
         Wire.writeString(out, general.itemModel(), Channels.MAX_ID_BYTES);
         writeModelData(out, general.modelData());
+    }
+
+    private static void writeLore(DataOutputStream out, ItemData.Lore lore) throws IOException {
+        writeOptionalString(out, lore.customName(), Channels.MAX_TEXT_BYTES);
+        writeStrings(out, lore.lines(), Channels.MAX_LORE_LINES, Channels.MAX_TEXT_BYTES);
     }
 
     private static void writeModelData(DataOutputStream out, @Nullable ItemData.ModelData model) throws IOException {
@@ -286,7 +289,6 @@ public final class Packets {
     // ---------- Section readers ----------
 
     private static ItemData.General readGeneral(DataInputStream in) throws IOException {
-        String customName = in.readBoolean() ? Wire.readString(in, Channels.MAX_TEXT_BYTES) : null;
         String itemName = in.readBoolean() ? Wire.readString(in, Channels.MAX_TEXT_BYTES) : null;
         int amount = Wire.readVarInt(in);
         Integer maxStackSize = in.readBoolean() ? Wire.readVarInt(in) : null;
@@ -302,8 +304,13 @@ public final class Packets {
         String rarity = Wire.readString(in, Channels.MAX_ID_BYTES);
         String itemModel = Wire.readString(in, Channels.MAX_ID_BYTES);
         ItemData.ModelData modelData = in.readBoolean() ? readModelData(in) : null;
-        return new ItemData.General(customName, itemName, amount, maxStackSize, damageable, damage, maxDamage,
+        return new ItemData.General(itemName, amount, maxStackSize, damageable, damage, maxDamage,
                 unbreakable, glint, rarity, itemModel, modelData);
+    }
+
+    private static ItemData.Lore readLore(DataInputStream in) throws IOException {
+        String customName = in.readBoolean() ? Wire.readString(in, Channels.MAX_TEXT_BYTES) : null;
+        return new ItemData.Lore(customName, readStrings(in, Channels.MAX_LORE_LINES, Channels.MAX_TEXT_BYTES));
     }
 
     private static ItemData.ModelData readModelData(DataInputStream in) throws IOException {

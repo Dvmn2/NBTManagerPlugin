@@ -16,10 +16,10 @@ permissions:
     description: Use /nbtmanager reload
     default: op
   nbtmanager.edit.general:
-    description: Edit names, amount, durability, model and other general item properties
+    description: Edit item name, amount, durability, model and other general item properties
     default: op
   nbtmanager.edit.lore:
-    description: Edit item lore
+    description: Edit custom name and item lore
     default: op
   nbtmanager.edit.enchantments:
     description: Edit item enchantments
