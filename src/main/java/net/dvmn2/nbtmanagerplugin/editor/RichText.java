@@ -1,9 +1,13 @@
 package net.dvmn2.nbtmanagerplugin.editor;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Converts between editor text (MiniMessage) and components stored on items.
@@ -14,12 +18,16 @@ import org.jetbrains.annotations.Nullable;
 public final class RichText {
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
+    private static final String LINE_BREAK_TAG = "<br>";
+    private static final String LINE_BREAK = "\n";
 
     /** The place a text is used; decides whether the default italic applies. */
     public enum Kind {
         CUSTOM_NAME(0),
         ITEM_NAME(1),
-        LORE(2);
+        LORE(2),
+        /** A whole lore, one editor line per text line; rendered with {@link RichText#parseLore}. */
+        LORE_BLOCK(3);
 
         private final int id;
 
@@ -58,6 +66,30 @@ public final class RichText {
         return component;
     }
 
+    /**
+     * Parses a whole lore into the components stored on the item, one per lore line.
+     *
+     * <p>The lines are joined with {@code <br>} and parsed once, so a tag opened on one line stays active on the
+     * following lines until it is closed. Minecraft cannot carry a style across lore lines, so the result is
+     * split at every line break and the active styles are copied onto each part. An explicit {@code <br>} in a
+     * line therefore adds a lore line as well.
+     *
+     * @param lines            editor lines, without line breaks
+     * @param stripDefaultItalic switch off the default italic on every line unless the text sets it
+     * @return the lore lines; empty when {@code lines} is empty
+     */
+    public static List<Component> parseLore(List<String> lines, boolean stripDefaultItalic) {
+        if (lines.isEmpty()) {
+            return List.of();
+        }
+        List<Component> result = new ArrayList<>();
+        for (Component line : splitLines(MM.deserialize(String.join(LINE_BREAK_TAG, lines)))) {
+            result.add(stripDefaultItalic
+                    ? line.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE) : line);
+        }
+        return List.copyOf(result);
+    }
+
     /** Serialises a stored component into editor text; the italic that {@link #parse} adds is hidden. */
     public static String serialize(Component component, Kind kind, boolean stripDefaultItalic) {
         Component shown = component;
@@ -66,5 +98,35 @@ public final class RichText {
             shown = component.decoration(TextDecoration.ITALIC, TextDecoration.State.NOT_SET);
         }
         return MM.serialize(shown);
+    }
+
+    /**
+     * Splits a component at every line break in its text. Every returned line carries the style of the
+     * components it came from, so the lines render as they would inside the original component.
+     */
+    private static List<Component> splitLines(Component component) {
+        List<Component> lines = new ArrayList<>();
+        Component current;
+        if (component instanceof TextComponent text) {
+            String[] pieces = text.content().split(LINE_BREAK, -1);
+            current = text.content(pieces[0]).children(List.of());
+            for (int i = 1; i < pieces.length; i++) {
+                lines.add(current);
+                current = Component.text(pieces[i]).style(component.style());
+            }
+        } else {
+            current = component.children(List.of());
+        }
+        for (Component child : component.children()) {
+            List<Component> childLines = splitLines(child);
+            current = current.append(childLines.get(0));
+            for (int i = 1; i < childLines.size(); i++) {
+                lines.add(current);
+                // The parent's style is repeated on the new line so that the child keeps inheriting it.
+                current = Component.text().style(component.style()).append(childLines.get(i)).build();
+            }
+        }
+        lines.add(current);
+        return lines;
     }
 }

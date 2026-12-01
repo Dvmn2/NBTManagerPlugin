@@ -47,11 +47,13 @@ File: `plugins/NBTManagerPlugin/config.yml`
 |---|---|---|---|---|
 | `settings.language` | string | `auto` | `ru`, `en`, `auto` | Message language; `auto` follows the player's client language |
 | `settings.max-text-length` | int | `256` | `16..1024` | Longest name or lore line, in characters, tags included |
-| `settings.max-lore-lines` | int | `50` | `1..128` | Most lore lines on one item |
+| `settings.max-lore-lines` | int | `50` | `1..128` | Most lore lines on one item, counted after line breaks are applied |
 | `settings.max-enchantment-level` | int | `255` | `1..255` | Highest enchantment level an editor may set |
 | `settings.allow-unsafe-enchantments` | boolean | `true` | `true`, `false` | Allow levels above the vanilla maximum, conflicting enchantments and enchantments the item cannot normally have |
 | `settings.strip-default-italic` | boolean | `true` | `true`, `false` | Make names and lore non-italic unless the text sets italic itself |
 | `settings.log-edits` | boolean | `true` | `true`, `false` | Write one line to the server log for every saved edit |
+
+Lore: each line of the editor's lore box is joined with `<br>` and parsed once, so a MiniMessage tag such as `<red>` stays active on the following lines until it is closed or `<reset>` is used. The item still stores one lore line per row, and the tag is written onto every row when saved.
 
 Typical strict setup:
 

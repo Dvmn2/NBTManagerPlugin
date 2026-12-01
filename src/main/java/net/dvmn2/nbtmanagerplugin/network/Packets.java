@@ -44,9 +44,11 @@ import java.util.Objects;
  *
  * C2S preview (dvmn2:nbtm_preview_req)
  *   VarInt protocol, VarInt requestId, VarInt count, { VarInt kind, String text }[]
+ *   kind: 0 custom name, 1 item name, 2 one lore line, 3 whole lore (lines separated by '\n')
  *
  * S2C preview (dvmn2:nbtm_preview_res)
  *   VarInt protocol, VarInt requestId, VarInt count, String[] componentJson
+ *   (kind 3 is answered with a JSON array holding one component per stored lore line)
  *
  * Sections
  *   General:    Boolean hasItemName, [String]; VarInt amount;
@@ -187,7 +189,7 @@ public final class Packets {
             List<PreviewRequest.Entry> entries = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
                 int kind = Wire.readVarInt(in);
-                entries.add(new PreviewRequest.Entry(kind, Wire.readString(in, Channels.MAX_TEXT_BYTES)));
+                entries.add(new PreviewRequest.Entry(kind, Wire.readString(in, Channels.MAX_PREVIEW_TEXT_BYTES)));
             }
             return new PreviewRequest(requestId, List.copyOf(entries));
         } catch (IOException ex) {

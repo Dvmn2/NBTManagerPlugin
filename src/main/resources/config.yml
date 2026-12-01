@@ -6,7 +6,7 @@ settings:
   # Maximum length of one name or lore line in characters, MiniMessage tags included (16..1024).
   max-text-length: 256
 
-  # Maximum number of lore lines on one item (1..128).
+  # Maximum number of lore lines on one item, counted after line breaks are applied (1..128).
   max-lore-lines: 50
 
   # Highest enchantment level an editor may set (1..255).

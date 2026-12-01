@@ -9,7 +9,7 @@ package net.dvmn2.nbtmanagerplugin.network;
 public final class Channels {
 
     /** Protocol version; the first field of every message. */
-    public static final int PROTOCOL = 3;
+    public static final int PROTOCOL = 4;
 
     /** S2C: editor availability and limits. */
     public static final String HELLO = "dvmn2:nbtm_hello";
@@ -30,6 +30,10 @@ public final class Channels {
     public static final int MAX_TEXT_CHARS = 1024;
     /** Largest encoded text, bytes (worst case 4 bytes per code point). */
     public static final int MAX_TEXT_BYTES = 4 * MAX_TEXT_CHARS;
+    /** Largest preview text, UTF-16 units; a whole lore block. */
+    public static final int MAX_PREVIEW_TEXT_CHARS = 6000;
+    /** Largest encoded preview text, bytes; stays below the 32767-byte client-to-server payload limit. */
+    public static final int MAX_PREVIEW_TEXT_BYTES = 4 * MAX_PREVIEW_TEXT_CHARS;
     /** Largest encoded identifier, bytes. */
     public static final int MAX_ID_BYTES = 256;
     /** Largest encoded persistent data value, bytes. */

@@ -232,13 +232,15 @@ public final class ItemPatchApplier {
         if (error != null) {
             return error;
         }
-        List<Component> lore = new ArrayList<>(lines.size());
         for (String line : lines) {
             error = checkText(line, "lore line", settings);
             if (error != null) {
                 return error;
             }
-            lore.add(RichText.parse(line, RichText.Kind.LORE, settings.stripDefaultItalic()));
+        }
+        List<Component> lore = RichText.parseLore(lines, settings.stripDefaultItalic());
+        if (lore.size() > settings.maxLoreLines()) {
+            return "too many lore lines after line breaks (max " + settings.maxLoreLines() + ")";
         }
         meta.displayName(customName == null
                 ? null : RichText.parse(customName, RichText.Kind.CUSTOM_NAME, settings.stripDefaultItalic()));

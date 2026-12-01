@@ -63,17 +63,17 @@ public void onEdit(PlayerItemEditEvent event) {
 ```
 
 ## Protocol
-Current protocol version: 3. The format of every message is documented in the Javadoc of `Packets`.
+Current protocol version: 4. The format of every message is documented in the Javadoc of `Packets`.
 
 | Channel | Direction | Protocol | Purpose |
 |---|---|---|---|
-| `dvmn2:nbtm_hello` | S2C | 3 | permitted tabs and limits (visual only) |
-| `dvmn2:nbtm_open` | C2S | 3 | open the editor on a slot |
-| `dvmn2:nbtm_item` | S2C | 3 | full item snapshot |
-| `dvmn2:nbtm_save` | C2S | 3 | edited sections |
-| `dvmn2:nbtm_result` | S2C | 3 | outcome of open or save |
-| `dvmn2:nbtm_preview_req` | C2S | 3 | request to render editor text |
-| `dvmn2:nbtm_preview_res` | S2C | 3 | rendered text as component JSON |
+| `dvmn2:nbtm_hello` | S2C | 4 | permitted tabs and limits (visual only) |
+| `dvmn2:nbtm_open` | C2S | 4 | open the editor on a slot |
+| `dvmn2:nbtm_item` | S2C | 4 | full item snapshot |
+| `dvmn2:nbtm_save` | C2S | 4 | edited sections |
+| `dvmn2:nbtm_result` | S2C | 4 | outcome of open or save |
+| `dvmn2:nbtm_preview_req` | C2S | 4 | request to render editor text |
+| `dvmn2:nbtm_preview_res` | S2C | 4 | rendered text as component JSON |
 
 A message with another protocol number is ignored (`fine` log on the server). Any format change bumps `Channels.PROTOCOL` here and `NBTManagerProtocol.PROTOCOL` in the mod.
 
@@ -88,6 +88,7 @@ A message with another protocol number is ignored (`fine` log on the server). An
 - Items whose text, lore or entry counts exceed the protocol limits (`Channels.MAX_*`) cannot be opened in the editor.
 - The custom name belongs to the Lore section of the wire format and is governed by `nbtmanager.edit.lore`; the General section holds the item name.
 - Texts are MiniMessage. With `settings.strip-default-italic` the italic that vanilla adds is switched off for custom names and lore unless the text sets italic itself; the editor hides that implicit `<!italic>` when showing an item.
+- Lore lines are joined with `<br>`, parsed once and split at the line breaks (`RichText.parseLore`), so a tag opened on one line stays active on the following lines; the stored lore is still one component per line. Limits apply to each editor line and to the line count after the split. Preview kind 3 renders the whole lore the same way and is answered with a JSON array.
 - Attribute modifiers set through the editor replace the item's default attributes, as in vanilla.
 - A successful edit writes one `info` line when `settings.log-edits` is true. This is a deliberate exception to the "no per-player log noise" rule: edits are rare administrator actions.
 - Permission checks are repeated on every request; the `hello` message is only a hint for the client.

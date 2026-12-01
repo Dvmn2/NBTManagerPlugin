@@ -12,6 +12,7 @@ import net.dvmn2.nbtmanagerplugin.model.Tab;
 import net.dvmn2.nbtmanagerplugin.network.Channels;
 import net.dvmn2.nbtmanagerplugin.network.Packets;
 import net.dvmn2.nbtmanagerplugin.util.ItemFingerprint;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.GameMode;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -171,6 +173,10 @@ public final class ItemEditManager {
         List<String> rendered = new ArrayList<>(request.entries().size());
         for (PreviewRequest.Entry entry : request.entries()) {
             RichText.Kind kind = RichText.Kind.fromId(entry.kind());
+            if (kind == RichText.Kind.LORE_BLOCK) {
+                rendered.add(renderLoreBlock(entry.text(), current));
+                continue;
+            }
             if (kind == null || entry.text().length() > current.maxTextLength()) {
                 rendered.add("");
                 continue;
@@ -185,6 +191,24 @@ public final class ItemEditManager {
     }
 
     // ---------- Internals ----------
+
+    /**
+     * Renders a whole lore (editor lines separated by {@code '\n'}) as a JSON array with one component per stored
+     * lore line, or an empty string when the text exceeds the limits.
+     */
+    private static String renderLoreBlock(String text, NBTManagerSettings current) {
+        int maxChars = Math.min(Channels.MAX_PREVIEW_TEXT_CHARS,
+                current.maxLoreLines() * (current.maxTextLength() + 1));
+        List<String> lines = List.of(text.split("\n", -1));
+        if (text.length() > maxChars || lines.size() > current.maxLoreLines()) {
+            return "";
+        }
+        StringJoiner json = new StringJoiner(",", "[", "]");
+        for (Component line : RichText.parseLore(lines, current.stripDefaultItalic())) {
+            json.add(GsonComponentSerializer.gson().serialize(line));
+        }
+        return json.toString();
+    }
 
     private int effectiveTabMask(Player player) {
         if (!player.hasPermission(Permissions.USE)) {
