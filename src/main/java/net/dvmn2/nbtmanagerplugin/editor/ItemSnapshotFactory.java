@@ -108,11 +108,7 @@ public final class ItemSnapshotFactory {
         if (lore == null) {
             return new ItemData.Lore(customNameText, List.of());
         }
-        List<String> lines = new ArrayList<>(lore.size());
-        for (Component line : lore) {
-            lines.add(RichText.serialize(line, RichText.Kind.LORE, strip));
-        }
-        return new ItemData.Lore(customNameText, List.copyOf(lines));
+        return new ItemData.Lore(customNameText, List.copyOf(LoreSerializer.serialize(lore, strip)));
     }
 
     private static ItemData.Enchants enchants(ItemMeta meta) {
