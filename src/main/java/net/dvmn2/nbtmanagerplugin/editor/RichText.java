@@ -13,7 +13,8 @@ import java.util.List;
  * Converts between editor text (MiniMessage) and components stored on items.
  *
  * <p>Stateless; safe from any thread. The editor text is the administrator's own markup, so it is
- * deserialised as a whole and is never spliced into another template.
+ * deserialised as a whole and is never spliced into another template. A closing tag closes only its own tag
+ * ({@link TagNesting}), unlike plain MiniMessage, where it also closes the tags opened after it.
  */
 public final class RichText {
 
@@ -59,7 +60,7 @@ public final class RichText {
 
     /** Parses editor text into the component that will be stored on the item. */
     public static Component parse(String text, Kind kind, boolean stripDefaultItalic) {
-        Component component = MM.deserialize(text);
+        Component component = MM.deserialize(TagNesting.normalize(text));
         if (stripDefaultItalic && kind.hasDefaultItalic()) {
             return component.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE);
         }
@@ -83,7 +84,8 @@ public final class RichText {
             return List.of();
         }
         List<Component> result = new ArrayList<>();
-        for (Component line : splitLines(MM.deserialize(String.join(LINE_BREAK_TAG, lines)))) {
+        String joined = TagNesting.normalize(String.join(LINE_BREAK_TAG, lines));
+        for (Component line : splitLines(MM.deserialize(joined))) {
             result.add(stripDefaultItalic
                     ? line.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE) : line);
         }
