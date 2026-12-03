@@ -90,14 +90,14 @@ public final class RichText {
         return List.copyOf(result);
     }
 
-    /** Serialises a stored component into editor text; the italic that {@link #parse} adds is hidden. */
+    /**
+     * Serialises a stored component into editor text; the italic that {@link #parse} adds is hidden.
+     *
+     * <p>Written like a lore line ({@link LoreSerializer}): a tag only where the style changes, and per-character
+     * colors that form a gradient folded back into one {@code <gradient>} tag.
+     */
     public static String serialize(Component component, Kind kind, boolean stripDefaultItalic) {
-        Component shown = component;
-        if (stripDefaultItalic && kind.hasDefaultItalic()
-                && component.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE) {
-            shown = component.decoration(TextDecoration.ITALIC, TextDecoration.State.NOT_SET);
-        }
-        return MM.serialize(shown);
+        return LoreSerializer.serialize(List.of(component), stripDefaultItalic && kind.hasDefaultItalic()).get(0);
     }
 
     /**

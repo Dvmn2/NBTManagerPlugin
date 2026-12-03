@@ -24,7 +24,7 @@ net.dvmn2.nbtmanagerplugin
 ├── NBTManagerListener        Bukkit events
 ├── api/                      PlayerItemEditEvent
 ├── command/                  /nbtmanager tree
-├── editor/                   RichText, ItemSnapshotFactory, ItemPatchApplier
+├── editor/                   RichText, LoreSerializer, GradientFolder, ItemSnapshotFactory, ItemPatchApplier
 ├── model/                    ItemData, ItemPatch, enums shared with the wire format
 ├── network/                  Channels, Wire, Packets, NBTManagerChannelListener
 └── util/                     KeyParser, ItemFingerprint
@@ -37,6 +37,7 @@ net.dvmn2.nbtmanagerplugin
 | `ItemSnapshotFactory` | reads an item into `ItemData` through `ItemMeta` |
 | `ItemPatchApplier` | validates a patch and applies it to a copy of the item |
 | `RichText` | MiniMessage to component and back, default-italic handling |
+| `GradientFolder` | Recognises per-character colors that form a gradient, so they can be written as one tag |
 | `NBTManagerChannelListener` | registers channels, decodes messages, moves work to the main thread |
 | `Packets` / `Wire` | message encoding and decoding |
 
@@ -88,7 +89,7 @@ A message with another protocol number is ignored (`fine` log on the server). An
 - Items whose text, lore or entry counts exceed the protocol limits (`Channels.MAX_*`) cannot be opened in the editor.
 - The custom name belongs to the Lore section of the wire format and is governed by `nbtmanager.edit.lore`; the General section holds the item name.
 - Texts are MiniMessage. With `settings.strip-default-italic` the italic that vanilla adds is switched off for custom names and lore unless the text sets italic itself; the editor hides that implicit `<!italic>` when showing an item.
-- Lore lines are joined with `<br>`, parsed once and split at the line breaks (`RichText.parseLore`), so a tag opened on one line stays active on the following lines; the stored lore is still one component per line. When an item is opened, `LoreSerializer` writes the lines back without repeating a style that the previous line leaves open (tags are written only where the style changes; a style that must stop becomes `<reset>` plus the tags still needed), so the editor text parses back to the same stored lines. Limits apply to each editor line and to the line count after the split. Preview kind 3 renders the whole lore the same way and is answered with a JSON array.
+- Lore lines are joined with `<br>`, parsed once and split at the line breaks (`RichText.parseLore`), so a tag opened on one line stays active on the following lines; the stored lore is still one component per line. When an item is opened, `LoreSerializer` writes the lines back without repeating a style that the previous line leaves open (tags are written only where the style changes; a style that must stop becomes `<reset>` plus the tags still needed), so the editor text parses back to the same stored lines. `LoreSerializer` also folds a stretch of three or more single characters whose colors lie on a gradient (two colors, or more when the stops fall on whole characters) back into one `<gradient:#rrggbb:#rrggbb>…</gradient>` tag instead of one color tag per character, so a gradient survives saving and reopening; the colors are equal to within one step of a channel. The custom name and the item name are written the same way (`RichText.serialize`). Limits apply to each editor line and to the line count after the split. Preview kind 3 renders the whole lore the same way and is answered with a JSON array.
 - Attribute modifiers set through the editor replace the item's default attributes, as in vanilla.
 - A successful edit writes one `info` line when `settings.log-edits` is true. This is a deliberate exception to the "no per-player log noise" rule: edits are rare administrator actions.
 - Permission checks are repeated on every request; the `hello` message is only a hint for the client.
