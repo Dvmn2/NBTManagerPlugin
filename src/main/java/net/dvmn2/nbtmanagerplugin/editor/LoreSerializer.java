@@ -5,8 +5,6 @@ import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.minimessage.MiniMessage;
-
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -36,7 +34,6 @@ import java.util.Set;
  */
 public final class LoreSerializer {
 
-    private static final MiniMessage MM = MiniMessage.miniMessage();
     private static final String RESET_TAG = "<reset>";
     private static final String GRADIENT_OPEN = "<gradient";
     private static final String GRADIENT_CLOSE = "</gradient>";
@@ -114,7 +111,7 @@ public final class LoreSerializer {
             GradientFolder.Fit fit = folds.get(i);
             if (fit == null) {
                 appendTransition(stack, runs.get(i).style(), strip, out);
-                out.append(MM.serialize(runs.get(i).text()));
+                out.append(RichText.minimessage().serialize(runs.get(i).text()));
                 i++;
             } else {
                 appendGradient(runs, fit, stack, strip, out);
@@ -134,7 +131,7 @@ public final class LoreSerializer {
         }
         out.append('>');
         for (int i = fit.start(); i < fit.end(); i++) {
-            out.append(MM.serialize(runs.get(i).text()));
+            out.append(RichText.minimessage().serialize(runs.get(i).text()));
         }
         out.append(GRADIENT_CLOSE);
     }
@@ -261,7 +258,7 @@ public final class LoreSerializer {
 
     /** The tags that a component with the marker text opens, as written in front of the marker. */
     private static String openingOf(Component marked) {
-        String text = MM.serialize(marked);
+        String text = RichText.minimessage().serialize(marked);
         return text.substring(0, text.indexOf(MARKER));
     }
 

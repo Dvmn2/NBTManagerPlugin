@@ -4,10 +4,12 @@ import net.dvmn2.nbtmanagerplugin.api.PlayerItemEditEvent;
 import net.dvmn2.nbtmanagerplugin.editor.ItemPatchApplier;
 import net.dvmn2.nbtmanagerplugin.editor.ItemSnapshotFactory;
 import net.dvmn2.nbtmanagerplugin.editor.RichText;
+import net.dvmn2.nbtmanagerplugin.model.EditProblem;
 import net.dvmn2.nbtmanagerplugin.model.EditResult;
 import net.dvmn2.nbtmanagerplugin.model.ItemData;
 import net.dvmn2.nbtmanagerplugin.model.ItemPatch;
 import net.dvmn2.nbtmanagerplugin.model.PreviewRequest;
+import net.dvmn2.nbtmanagerplugin.model.Problem;
 import net.dvmn2.nbtmanagerplugin.model.Tab;
 import net.dvmn2.nbtmanagerplugin.network.Channels;
 import net.dvmn2.nbtmanagerplugin.network.Packets;
@@ -21,6 +23,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.messaging.Messenger;
 import org.jetbrains.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +31,7 @@ import java.util.Map;
 import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 
 /**
  * Runs the editor protocol: announces the editor, opens items, validates and stores edits and renders
@@ -39,7 +43,7 @@ public final class ItemEditManager {
 
     private static final int FIRST_SLOT = 0;
     private static final long PREVIEW_MIN_INTERVAL_NANOS = 50_000_000L;
-    private static final String DETAIL_TOO_LARGE = "the item data is too large for the editor";
+    private static final String LINE_FEED = "\n";
 
     private final NBTManagerPlugin plugin;
     private final Supplier<NBTManagerSettings> settings;
@@ -83,76 +87,49 @@ public final class ItemEditManager {
 
     /** Handles a request to open the editor on an inventory slot. */
     public void handleOpen(Player player, int slot) {
-        int mask = effectiveTabMask(player);
-        if (mask == 0) {
-            respond(player, EditResult.NO_PERMISSION, "", slot);
-            return;
-        }
-        if (!isCreative(player)) {
-            respond(player, EditResult.NOT_CREATIVE, "", slot);
-            return;
-        }
-        EditResult slotCheck = checkSlot(slot);
-        if (slotCheck != EditResult.SUCCESS) {
-            respond(player, slotCheck, "", slot);
+        EditResult gate = checkGate(player, slot, 0);
+        if (gate != EditResult.SUCCESS) {
+            respond(player, gate, null, slot);
             return;
         }
         ItemStack item = player.getInventory().getItem(slot);
-        if (item == null || item.getType().isAir()) {
-            respond(player, EditResult.EMPTY_ITEM, "", slot);
-            return;
-        }
-
         ItemData data = ItemSnapshotFactory.create(item, settings.get());
-        byte[] message = Packets.item(slot, ItemFingerprint.of(item), mask,
+        byte[] message = Packets.item(slot, ItemFingerprint.of(item), effectiveTabMask(player),
                 item.getType().getKey().asString(), ItemSnapshotFactory.allFlagNames(), data);
         if (message == null || !send(player, Channels.ITEM, message)) {
-            respond(player, EditResult.INVALID_DATA, DETAIL_TOO_LARGE, slot);
+            respond(player, EditResult.INVALID_DATA, Problem.of(EditProblem.TOO_LARGE), slot);
         }
     }
 
     /** Handles a save request: validates it, fires the event and stores the edited item. */
     public void handleSave(Player player, ItemPatch patch) {
         int slot = patch.slot();
-        int allowed = effectiveTabMask(player);
-        if (allowed == 0 || (patch.sectionMask() & ~allowed) != 0) {
-            respond(player, EditResult.NO_PERMISSION, "", slot);
-            return;
-        }
-        if (!isCreative(player)) {
-            respond(player, EditResult.NOT_CREATIVE, "", slot);
-            return;
-        }
-        EditResult slotCheck = checkSlot(slot);
-        if (slotCheck != EditResult.SUCCESS) {
-            respond(player, slotCheck, "", slot);
+        EditResult gate = checkGate(player, slot, patch.sectionMask());
+        if (gate != EditResult.SUCCESS) {
+            respond(player, gate, null, slot);
             return;
         }
         ItemStack item = player.getInventory().getItem(slot);
-        if (item == null || item.getType().isAir()) {
-            respond(player, EditResult.EMPTY_ITEM, "", slot);
-            return;
-        }
         if (ItemFingerprint.of(item) != patch.fingerprint()) {
-            respond(player, EditResult.STALE, "", slot);
+            respond(player, EditResult.STALE, null, slot);
             return;
         }
         if (patch.sectionMask() == 0) {
-            respond(player, EditResult.INVALID_DATA, "the edit contains no changes", slot);
+            respond(player, EditResult.INVALID_DATA, Problem.of(EditProblem.NO_CHANGES), slot);
             return;
         }
 
         ItemStack edited = item.clone();
-        ItemPatchApplier.Outcome outcome = ItemPatchApplier.apply(edited, patch, settings.get());
+        ItemPatchApplier.Outcome outcome = applyGuarded(player, edited, patch);
         if (outcome.result() != EditResult.SUCCESS) {
-            respond(player, outcome.result(), outcome.detail(), slot);
+            respond(player, outcome.result(), outcome.problem(), slot);
             return;
         }
 
         PlayerItemEditEvent event = new PlayerItemEditEvent(player, slot, item, edited);
         plugin.getServer().getPluginManager().callEvent(event);
         if (event.isCancelled()) {
-            respond(player, EditResult.CANCELLED, "", slot);
+            respond(player, EditResult.CANCELLED, null, slot);
             return;
         }
 
@@ -161,7 +138,7 @@ public final class ItemEditManager {
             plugin.getLogger().info(player.getName() + " edited " + item.getType().getKey().asString()
                     + " in slot " + slot + " (sections " + patch.sectionMask() + ")");
         }
-        respond(player, EditResult.SUCCESS, "", slot);
+        respond(player, EditResult.SUCCESS, null, slot);
     }
 
     /** Renders editor texts the way they will be stored and sends them back as component JSON. */
@@ -172,19 +149,9 @@ public final class ItemEditManager {
         NBTManagerSettings current = settings.get();
         List<String> rendered = new ArrayList<>(request.entries().size());
         for (PreviewRequest.Entry entry : request.entries()) {
-            RichText.Kind kind = RichText.Kind.fromId(entry.kind());
-            if (kind == RichText.Kind.LORE_BLOCK) {
-                rendered.add(renderLoreBlock(entry.text(), current));
-                continue;
-            }
-            if (kind == null || entry.text().length() > current.maxTextLength()) {
-                rendered.add("");
-                continue;
-            }
-            rendered.add(GsonComponentSerializer.gson()
-                    .serialize(RichText.parse(entry.text(), kind, current.stripDefaultItalic())));
+            rendered.add(renderGuarded(player, entry, current));
         }
-        byte[] message = Packets.previewReply(request.requestId(), rendered);
+        byte[] message = Packets.previewReply(request.requestId(), fitReply(rendered));
         if (message != null) {
             send(player, Channels.PREVIEW_REPLY, message);
         }
@@ -193,21 +160,108 @@ public final class ItemEditManager {
     // ---------- Internals ----------
 
     /**
+     * Renders one preview text; a text that cannot be rendered (too long, unknown kind, markup too complex) comes
+     * back as an empty string, which the client shows as the plain text.
+     */
+    private String renderGuarded(Player player, PreviewRequest.Entry entry, NBTManagerSettings current) {
+        RichText.Kind kind = RichText.Kind.fromId(entry.kind());
+        if (kind == null) {
+            return "";
+        }
+        try {
+            if (kind == RichText.Kind.LORE_BLOCK) {
+                return renderLoreBlock(entry.text(), current);
+            }
+            if (entry.text().length() > current.maxTextLength()) {
+                return "";
+            }
+            return GsonComponentSerializer.gson()
+                    .serialize(RichText.parse(entry.text(), kind, current.stripDefaultItalic()));
+        } catch (RuntimeException | StackOverflowError ex) {
+            // The text is a player's input. A StackOverflowError from deeply nested tags is expected here and
+            // must not escape into the scheduler; the preview is cosmetic, so the plain text is shown instead.
+            logRejectedText(player, ex);
+            return "";
+        }
+    }
+
+    /**
      * Renders a whole lore (editor lines separated by {@code '\n'}) as a JSON array with one component per stored
-     * lore line, or an empty string when the text exceeds the limits.
+     * lore line, or an empty string when the text exceeds the limits that saving enforces.
      */
     private static String renderLoreBlock(String text, NBTManagerSettings current) {
         int maxChars = Math.min(Channels.MAX_PREVIEW_TEXT_CHARS,
-                current.maxLoreLines() * (current.maxTextLength() + 1));
-        List<String> lines = List.of(text.split("\n", -1));
+                current.maxLoreLines() * (current.maxTextLength() + LINE_FEED.length()));
+        List<String> lines = List.of(text.split(LINE_FEED, -1));
         if (text.length() > maxChars || lines.size() > current.maxLoreLines()) {
             return "";
+        }
+        for (String line : lines) {
+            if (line.length() > current.maxTextLength()) {
+                return "";
+            }
         }
         StringJoiner json = new StringJoiner(",", "[", "]");
         for (Component line : RichText.parseLore(lines, current.stripDefaultItalic())) {
             json.add(GsonComponentSerializer.gson().serialize(line));
         }
         return json.toString();
+    }
+
+    /**
+     * Blanks the texts that do not fit into one reply, so that the other texts still arrive; the client shows a
+     * blanked text as plain text.
+     */
+    private static List<String> fitReply(List<String> rendered) {
+        List<String> fitted = new ArrayList<>(rendered.size());
+        int used = 0;
+        for (String json : rendered) {
+            int size = json.getBytes(StandardCharsets.UTF_8).length + Integer.BYTES;
+            if (size > Channels.MAX_JSON_BYTES || used + size > Channels.MAX_PREVIEW_REPLY_BYTES) {
+                fitted.add("");
+                continue;
+            }
+            used += size;
+            fitted.add(json);
+        }
+        return fitted;
+    }
+
+    /** Applies a patch; markup that breaks the parser is reported as a rejected text instead of an exception. */
+    private ItemPatchApplier.Outcome applyGuarded(Player player, ItemStack edited, ItemPatch patch) {
+        try {
+            return ItemPatchApplier.apply(edited, patch, settings.get());
+        } catch (RuntimeException | StackOverflowError ex) {
+            // See renderGuarded: the patch holds a player's text.
+            logRejectedText(player, ex);
+            return new ItemPatchApplier.Outcome(EditResult.INVALID_DATA, Problem.of(EditProblem.TEXT_REJECTED));
+        }
+    }
+
+    private void logRejectedText(Player player, Throwable failure) {
+        plugin.getLogger().log(Level.FINE, "Rejected the text of " + player.getName() + ": " + failure);
+    }
+
+    /**
+     * Checks what every request needs: the permission for the requested sections, creative mode, a valid slot and
+     * an item in it.
+     *
+     * @param requested the {@link Tab} bits the request touches; 0 for a request that only reads
+     * @return {@link EditResult#SUCCESS} when the request may go on, otherwise the reason it may not
+     */
+    private EditResult checkGate(Player player, int slot, int requested) {
+        int allowed = effectiveTabMask(player);
+        if (allowed == 0 || (requested & ~allowed) != 0) {
+            return EditResult.NO_PERMISSION;
+        }
+        if (!isCreative(player)) {
+            return EditResult.NOT_CREATIVE;
+        }
+        if (slot < FIRST_SLOT || slot > Channels.MAX_SLOT) {
+            return EditResult.INVALID_SLOT;
+        }
+        ItemStack item = player.getInventory().getItem(slot);
+        return item == null || item.getType().isAir() ? EditResult.EMPTY_ITEM : EditResult.SUCCESS;
     }
 
     private int effectiveTabMask(Player player) {
@@ -228,10 +282,6 @@ public final class ItemEditManager {
         return player.getGameMode() == GameMode.CREATIVE;
     }
 
-    private EditResult checkSlot(int slot) {
-        return slot < FIRST_SLOT || slot > Channels.MAX_SLOT ? EditResult.INVALID_SLOT : EditResult.SUCCESS;
-    }
-
     private boolean isThrottled(UUID playerId) {
         long now = System.nanoTime();
         Long last = lastPreviewNanos.get(playerId);
@@ -243,11 +293,12 @@ public final class ItemEditManager {
     }
 
     /** Tells the player the outcome by chat message and, when the mod is present, by result message. */
-    private void respond(Player player, EditResult result, String detail, int slot) {
+    private void respond(Player player, EditResult result, @Nullable Problem problem, int slot) {
+        Component detail = problem == null ? Component.empty() : Lang.problem(problem, player);
         player.sendMessage(Lang.get(messageKey(result), player,
                 Placeholder.unparsed("slot", String.valueOf(slot)),
-                Placeholder.unparsed("detail", detail)));
-        send(player, Channels.RESULT, Packets.result(result, detail));
+                Placeholder.component("detail", detail)));
+        send(player, Channels.RESULT, Packets.result(result, problem));
     }
 
     private static Lang.Key messageKey(EditResult result) {

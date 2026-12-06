@@ -4,21 +4,57 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.kyori.adventure.text.minimessage.tag.standard.StandardTags;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Converts between editor text (MiniMessage) and components stored on items.
  *
- * <p>Stateless; safe from any thread. The editor text is the administrator's own markup, so it is
- * deserialised as a whole and is never spliced into another template. A closing tag closes only its own tag
- * ({@link TagNesting}), unlike plain MiniMessage, where it also closes the tags opened after it.
+ * <p>Safe from any thread. The editor text is the administrator's own markup, so it is deserialised as a whole
+ * and is never spliced into another template. Only the tags that the configuration allows are understood: the
+ * core tags (colors, decorations, gradient, reset, line break) always, the others only when listed in
+ * {@code settings.allowed-tags}; a tag that is not allowed stays plain text, and the serializer never writes it.
+ * A closing tag closes only its own tag ({@link TagNesting}), unlike plain MiniMessage, where it also closes the
+ * tags opened after it.
+ *
+ * <p>Holds one piece of static mutable state, the configured parser, replaced by {@link #configure}.
  */
 public final class RichText {
 
-    private static final MiniMessage MM = MiniMessage.miniMessage();
+    /** Tags that cannot be switched off: the editor and the serializer write them themselves. */
+    private static final Map<String, TagResolver> CORE_TAGS = new LinkedHashMap<>();
+    /** Tags that {@code settings.allowed-tags} can switch on. */
+    private static final Map<String, TagResolver> OPTIONAL_TAGS = new LinkedHashMap<>();
+
+    static {
+        CORE_TAGS.put("color", StandardTags.color());
+        CORE_TAGS.put("decorations", StandardTags.decorations());
+        CORE_TAGS.put("gradient", StandardTags.gradient());
+        CORE_TAGS.put("reset", StandardTags.reset());
+        CORE_TAGS.put("newline", StandardTags.newline());
+        OPTIONAL_TAGS.put("rainbow", StandardTags.rainbow());
+        OPTIONAL_TAGS.put("transition", StandardTags.transition());
+        OPTIONAL_TAGS.put("font", StandardTags.font());
+        OPTIONAL_TAGS.put("shadow", StandardTags.shadowColor());
+        OPTIONAL_TAGS.put("click", StandardTags.clickEvent());
+        OPTIONAL_TAGS.put("hover", StandardTags.hoverEvent());
+        OPTIONAL_TAGS.put("insertion", StandardTags.insertion());
+        OPTIONAL_TAGS.put("keybind", StandardTags.keybind());
+        OPTIONAL_TAGS.put("translatable", StandardTags.translatable());
+        OPTIONAL_TAGS.put("selector", StandardTags.selector());
+        OPTIONAL_TAGS.put("score", StandardTags.score());
+        OPTIONAL_TAGS.put("nbt", StandardTags.nbt());
+    }
+
+    private static volatile MiniMessage mm = build(Set.of());
     private static final String LINE_BREAK_TAG = "<br>";
     private static final String LINE_BREAK = "\n";
 
@@ -58,9 +94,38 @@ public final class RichText {
     private RichText() {
     }
 
+    /** Returns the names that {@code settings.allowed-tags} may contain. */
+    public static Set<String> optionalTags() {
+        return Set.copyOf(OPTIONAL_TAGS.keySet());
+    }
+
+    /**
+     * Sets the optional tags that are understood from now on; names that are not optional tags are ignored.
+     *
+     * @param allowed names from {@link #optionalTags()}
+     */
+    public static void configure(Set<String> allowed) {
+        mm = build(allowed);
+    }
+
+    /** Returns the parser and serializer configured by {@link #configure}. */
+    static MiniMessage minimessage() {
+        return mm;
+    }
+
+    private static MiniMessage build(Set<String> allowed) {
+        Set<TagResolver> resolvers = new LinkedHashSet<>(CORE_TAGS.values());
+        OPTIONAL_TAGS.forEach((name, resolver) -> {
+            if (allowed.contains(name)) {
+                resolvers.add(resolver);
+            }
+        });
+        return MiniMessage.builder().tags(TagResolver.resolver(resolvers)).build();
+    }
+
     /** Parses editor text into the component that will be stored on the item. */
     public static Component parse(String text, Kind kind, boolean stripDefaultItalic) {
-        Component component = MM.deserialize(TagNesting.normalize(text));
+        Component component = mm.deserialize(TagNesting.normalize(text));
         if (stripDefaultItalic && kind.hasDefaultItalic()) {
             return component.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE);
         }
@@ -85,7 +150,7 @@ public final class RichText {
         }
         List<Component> result = new ArrayList<>();
         String joined = TagNesting.normalize(String.join(LINE_BREAK_TAG, lines));
-        for (Component line : splitLines(MM.deserialize(joined))) {
+        for (Component line : splitLines(mm.deserialize(joined))) {
             result.add(stripDefaultItalic
                     ? line.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE) : line);
         }

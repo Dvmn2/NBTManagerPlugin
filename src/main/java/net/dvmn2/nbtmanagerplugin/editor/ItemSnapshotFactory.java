@@ -23,6 +23,7 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -149,14 +150,17 @@ public final class ItemSnapshotFactory {
     }
 
     /**
-     * Lists the persistent data entries of supported types. Entries of other types, entries with
-     * oversized values and entries beyond the protocol limit are left out; the patch never removes
-     * a key it was not told about, so they stay untouched.
+     * Lists the persistent data entries of supported types, sorted by key. Entries of other types, entries with
+     * oversized values and entries beyond the protocol limit are left out; the patch never removes a key it was not
+     * told about, so they stay untouched. The keys are sorted before the limit applies, so the same entries are
+     * listed every time the item is opened.
      */
     private static List<ItemData.DataEntry> data(ItemMeta meta) {
         PersistentDataContainer container = meta.getPersistentDataContainer();
+        List<NamespacedKey> keys = new ArrayList<>(container.getKeys());
+        keys.sort(Comparator.comparing(NamespacedKey::asString));
         List<ItemData.DataEntry> entries = new ArrayList<>();
-        for (NamespacedKey key : container.getKeys()) {
+        for (NamespacedKey key : keys) {
             if (entries.size() >= Channels.MAX_ENTRIES) {
                 break;
             }
@@ -165,7 +169,6 @@ public final class ItemSnapshotFactory {
                 entries.add(entry);
             }
         }
-        entries.sort(Comparator.comparing(ItemData.DataEntry::key));
         return List.copyOf(entries);
     }
 
@@ -176,7 +179,7 @@ public final class ItemSnapshotFactory {
                 continue;
             }
             String value = String.valueOf(container.get(key, persistentType));
-            if (value.length() > Channels.MAX_VALUE_BYTES / 4) {
+            if (value.getBytes(StandardCharsets.UTF_8).length > Channels.MAX_VALUE_BYTES) {
                 return null;
             }
             return new ItemData.DataEntry(key.asString(), type.getId(), value);

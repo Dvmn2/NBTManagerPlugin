@@ -4,14 +4,15 @@ Paper plugin that validates and stores item edits made in the NBTManager editor.
 
 ## Requirements
 - Minecraft 1.21.11, Paper, Java 21
-- Companion mod `NBTManager` 2.1.0 (required for any editing; the plugin does nothing for players without it)
+- Companion mod `NBTManager` 3.0.0 (required for any editing; the plugin does nothing for players without it)
 
 ## Build and run
 ```bash
 ./gradlew build      # build/libs/NBTManagerPlugin-<version>.jar
+./gradlew test       # unit tests (JUnit 5): tag nesting, lore round trip, tag restriction, packets, messages
 ./gradlew runServer  # Paper 1.21.11 test server
 ```
-The Gradle wrapper is not committed; create it once with `gradle wrapper`.
+The Gradle wrapper is not committed; create it once with `gradle wrapper`. The tests need no server. JUnit is a test-only dependency and is not shipped.
 
 ## Architecture
 ```text
@@ -24,8 +25,8 @@ net.dvmn2.nbtmanagerplugin
 ├── NBTManagerListener        Bukkit events
 ├── api/                      PlayerItemEditEvent
 ├── command/                  /nbtmanager tree
-├── editor/                   RichText, LoreSerializer, GradientFolder, ItemSnapshotFactory, ItemPatchApplier
-├── model/                    ItemData, ItemPatch, enums shared with the wire format
+├── editor/                   RichText, TagNesting, LoreSerializer, GradientFolder, ItemSnapshotFactory, ItemPatchApplier
+├── model/                    ItemData, ItemPatch, EditProblem, Problem, enums shared with the wire format
 ├── network/                  Channels, Wire, Packets, NBTManagerChannelListener
 └── util/                     KeyParser, ItemFingerprint
 ```
@@ -36,7 +37,9 @@ net.dvmn2.nbtmanagerplugin
 | `ItemEditManager` | announces the editor, opens items, validates and stores edits, renders previews; main thread only |
 | `ItemSnapshotFactory` | reads an item into `ItemData` through `ItemMeta` |
 | `ItemPatchApplier` | validates a patch and applies it to a copy of the item |
-| `RichText` | MiniMessage to component and back, default-italic handling |
+| `RichText` | MiniMessage to component and back, default-italic handling, the set of understood tags |
+| `TagNesting` | rewrites closing tags so that a closing tag closes only its own tag |
+| `EditProblem` / `Problem` | the reason an edit was rejected and the values its message mentions; translated by `Lang` here and by the mod on the client |
 | `GradientFolder` | Recognises per-character colors that form a gradient, so they can be written as one tag |
 | `NBTManagerChannelListener` | registers channels, decodes messages, moves work to the main thread |
 | `Packets` / `Wire` | message encoding and decoding |
@@ -64,17 +67,17 @@ public void onEdit(PlayerItemEditEvent event) {
 ```
 
 ## Protocol
-Current protocol version: 4. The format of every message is documented in the Javadoc of `Packets`.
+Current protocol version: 5 (version 4 sent an English text as the reason of a rejection; version 5 sends a numeric `EditProblem` id and its values, so each side translates it itself). The format of every message is documented in the Javadoc of `Packets`.
 
 | Channel | Direction | Protocol | Purpose |
 |---|---|---|---|
-| `dvmn2:nbtm_hello` | S2C | 4 | permitted tabs and limits (visual only) |
-| `dvmn2:nbtm_open` | C2S | 4 | open the editor on a slot |
-| `dvmn2:nbtm_item` | S2C | 4 | full item snapshot |
-| `dvmn2:nbtm_save` | C2S | 4 | edited sections |
-| `dvmn2:nbtm_result` | S2C | 4 | outcome of open or save |
-| `dvmn2:nbtm_preview_req` | C2S | 4 | request to render editor text |
-| `dvmn2:nbtm_preview_res` | S2C | 4 | rendered text as component JSON |
+| `dvmn2:nbtm_hello` | S2C | 5 | permitted tabs and limits (visual only) |
+| `dvmn2:nbtm_open` | C2S | 5 | open the editor on a slot |
+| `dvmn2:nbtm_item` | S2C | 5 | full item snapshot |
+| `dvmn2:nbtm_save` | C2S | 5 | edited sections |
+| `dvmn2:nbtm_result` | S2C | 5 | outcome of open or save, with the reason of a rejection |
+| `dvmn2:nbtm_preview_req` | C2S | 5 | request to render editor text |
+| `dvmn2:nbtm_preview_res` | S2C | 5 | rendered text as component JSON |
 
 A message with another protocol number is ignored (`fine` log on the server). Any format change bumps `Channels.PROTOCOL` here and `NBTManagerProtocol.PROTOCOL` in the mod.
 
@@ -86,12 +89,17 @@ A message with another protocol number is ignored (`fine` log on the server). An
 - A save patch only ever removes persistent data keys the client names explicitly, so entries the editor could not show survive an edit.
 - The fingerprint is the first 64 bits of the SHA-256 of `ItemStack#serializeAsBytes()`. Any change to the item in the slot makes a later save fail with `STALE`.
 - Editing is limited to players in creative mode (checked on open and again on save, answer `NOT_CREATIVE`) and to the player's own inventory (slots 0-40). Container windows are not supported because Paper exposes no window id to verify them.
-- Items whose text, lore or entry counts exceed the protocol limits (`Channels.MAX_*`) cannot be opened in the editor.
+- Items whose text, lore, enchantment or attribute counts exceed the protocol limits (`Channels.MAX_*`) cannot be opened in the editor. Persistent data is the exception: at most 64 entries are listed, in key order, so the same entries appear every time; the rest stay untouched. Values longer than 1024 bytes are left out the same way.
 - The custom name belongs to the Lore section of the wire format and is governed by `nbtmanager.edit.lore`; the General section holds the item name.
+- Client text is parsed as MiniMessage, which is the purpose of the editor, but only the tags the configuration allows are understood (`RichText`): colors, decorations, `gradient`, `reset` and line breaks always, the others only when listed in `settings.allowed-tags`. By default that is `rainbow`, `transition`, `font` and `shadow`; the interactive tags (`click`, `hover`, `insertion`, `selector`, `score`, `nbt`, `keybind`, `translatable`) are off. A tag that is not allowed stays plain text, and the serializer never writes it, so saving the lore of an item that carries such a tag drops the tag. Markup that makes the parser fail is answered with `TEXT_REJECTED` (or an empty preview) and a `fine` log line instead of an exception.
 - Texts are MiniMessage. With `settings.strip-default-italic` the italic that vanilla adds is switched off for custom names and lore unless the text sets italic itself; the editor hides that implicit `<!italic>` when showing an item.
 - Lore lines are joined with `<br>`, parsed once and split at the line breaks (`RichText.parseLore`), so a tag opened on one line stays active on the following lines; the stored lore is still one component per line. When an item is opened, `LoreSerializer` writes the lines back without repeating a style that the previous line leaves open (tags are written only where the style changes; a style that must stop becomes `<reset>` plus the tags still needed), so the editor text parses back to the same stored lines. `LoreSerializer` also folds a stretch of three or more single characters whose colors lie on a gradient (two colors, or more when the stops fall on whole characters) back into one `<gradient:#rrggbb:#rrggbb>…</gradient>` tag instead of one color tag per character, so a gradient survives saving and reopening; the colors are equal to within one step of a channel. The custom name and the item name are written the same way (`RichText.serialize`). Limits apply to each editor line and to the line count after the split. Preview kind 3 renders the whole lore the same way and is answered with a JSON array.
+- Durability is applied only to an item that has one (by its type or an explicit max damage); the `damageable` flag of the client is not trusted. The damage may not exceed the max damage. A stackable item with a durability is allowed, but in the game the whole stack then shares one durability value and it is not restored when one item breaks, so the following items break at once; this is vanilla behaviour, not a plugin limit.
+- Enchantments on an enchanted book are checked like regular ones when `settings.allow-unsafe-enchantments` is false (level and conflicts; the item type does not matter for a book).
+- A preview reply that would exceed the plugin message limit has its oversized texts blanked, so the others still arrive; a blank text is shown by the client as the plain text.
 - Attribute modifiers set through the editor replace the item's default attributes, as in vanilla.
 - A successful edit writes one `info` line when `settings.log-edits` is true. This is a deliberate exception to the "no per-player log noise" rule: edits are rare administrator actions.
+- The `nbtmanager.edit.data` permission lets a player overwrite the persistent data of other plugins on an item (for example tokens or markers); give it only to administrators.
 - Permission checks are repeated on every request; the `hello` message is only a hint for the client.
 - Network packages `network` and `editor` are not in the layout of STYLE.md section 3.1; they group the protocol and the item logic.
 

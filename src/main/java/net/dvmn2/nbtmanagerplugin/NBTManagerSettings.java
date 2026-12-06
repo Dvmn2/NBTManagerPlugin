@@ -1,8 +1,13 @@
 package net.dvmn2.nbtmanagerplugin;
 
+import net.dvmn2.nbtmanagerplugin.editor.RichText;
 import net.dvmn2.nbtmanagerplugin.network.Channels;
 import org.bukkit.configuration.ConfigurationSection;
 
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.logging.Logger;
 
 /**
@@ -15,6 +20,7 @@ import java.util.logging.Logger;
  * @param allowUnsafeEnchantments whether vanilla enchantment restrictions are bypassed
  * @param stripDefaultItalic      whether names and lore lose the default italic
  * @param logEdits                whether every saved edit is written to the server log
+ * @param allowedTags             optional MiniMessage tags the editor understands (see {@link RichText#optionalTags})
  */
 public record NBTManagerSettings(
         String language,
@@ -23,13 +29,15 @@ public record NBTManagerSettings(
         int maxEnchantmentLevel,
         boolean allowUnsafeEnchantments,
         boolean stripDefaultItalic,
-        boolean logEdits) {
+        boolean logEdits,
+        Set<String> allowedTags) {
 
     private static final String ROOT = "settings.";
     private static final int DEFAULT_MAX_TEXT_LENGTH = 256;
     private static final int MIN_TEXT_LENGTH = 16;
     private static final int DEFAULT_MAX_LORE_LINES = 50;
     private static final int DEFAULT_MAX_ENCHANTMENT_LEVEL = 255;
+    private static final List<String> DEFAULT_ALLOWED_TAGS = List.of("rainbow", "transition", "font", "shadow");
 
     /** Reads the snapshot; invalid values log a warning and fall back to the defaults. */
     public static NBTManagerSettings parse(ConfigurationSection config, Logger log) {
@@ -43,7 +51,25 @@ public record NBTManagerSettings(
                         DEFAULT_MAX_ENCHANTMENT_LEVEL, 1, Channels.MAX_ENCHANT_LEVEL),
                 config.getBoolean(ROOT + "allow-unsafe-enchantments", true),
                 config.getBoolean(ROOT + "strip-default-italic", true),
-                config.getBoolean(ROOT + "log-edits", true));
+                config.getBoolean(ROOT + "log-edits", true),
+                readTags(config, log));
+    }
+
+    private static Set<String> readTags(ConfigurationSection config, Logger log) {
+        List<String> names = config.isList(ROOT + "allowed-tags")
+                ? config.getStringList(ROOT + "allowed-tags") : DEFAULT_ALLOWED_TAGS;
+        Set<String> known = RichText.optionalTags();
+        Set<String> allowed = new LinkedHashSet<>();
+        for (String name : names) {
+            String normalized = name.toLowerCase(Locale.ROOT);
+            if (known.contains(normalized)) {
+                allowed.add(normalized);
+            } else {
+                log.warning("settings.allowed-tags: unknown tag '" + name + "' ignored; known tags: "
+                        + String.join(", ", known.stream().sorted().toList()));
+            }
+        }
+        return Set.copyOf(allowed);
     }
 
     private static int readRange(ConfigurationSection config, Logger log, String key,

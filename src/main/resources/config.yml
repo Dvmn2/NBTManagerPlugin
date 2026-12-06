@@ -21,3 +21,14 @@ settings:
 
   # Write one info line to the server log for every saved edit (true/false).
   log-edits: true
+
+  # Optional MiniMessage tags the editor understands. Colors, decorations, gradient, reset and line
+  # breaks are always on. A tag that is not listed stays plain text and is dropped from stored items
+  # when the text is saved again. Known: rainbow, transition, font, shadow, click, hover, insertion,
+  # keybind, translatable, selector, score, nbt. Interactive tags (click, hover, insertion, selector,
+  # score, nbt) are off by default; turn them on only for editors you fully trust.
+  allowed-tags:
+    - rainbow
+    - transition
+    - font
+    - shadow

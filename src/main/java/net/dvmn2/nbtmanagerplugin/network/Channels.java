@@ -9,7 +9,7 @@ package net.dvmn2.nbtmanagerplugin.network;
 public final class Channels {
 
     /** Protocol version; the first field of every message. */
-    public static final int PROTOCOL = 4;
+    public static final int PROTOCOL = 5;
 
     /** S2C: editor availability and limits. */
     public static final String HELLO = "dvmn2:nbtm_hello";
@@ -38,8 +38,12 @@ public final class Channels {
     public static final int MAX_ID_BYTES = 256;
     /** Largest encoded persistent data value, bytes. */
     public static final int MAX_VALUE_BYTES = 1024;
-    /** Largest encoded error detail, bytes. */
-    public static final int MAX_DETAIL_BYTES = 512;
+    /** Largest encoded value of a rejection reason, bytes (worst case 4 bytes per UTF-16 unit). */
+    public static final int MAX_PROBLEM_ARG_BYTES = 4 * 64;
+    /** Most values of a rejection reason. */
+    public static final int MAX_PROBLEM_ARGS = 4;
+    /** Largest preview reply the plugin sends, bytes; a margin below the plugin message limit. */
+    public static final int MAX_PREVIEW_REPLY_BYTES = 31_000;
     /** Largest encoded component JSON of a preview line, bytes. */
     public static final int MAX_JSON_BYTES = 65536;
     /** Largest number of lore lines. */

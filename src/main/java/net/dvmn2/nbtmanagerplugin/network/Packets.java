@@ -4,6 +4,7 @@ import net.dvmn2.nbtmanagerplugin.model.EditResult;
 import net.dvmn2.nbtmanagerplugin.model.ItemData;
 import net.dvmn2.nbtmanagerplugin.model.ItemPatch;
 import net.dvmn2.nbtmanagerplugin.model.PreviewRequest;
+import net.dvmn2.nbtmanagerplugin.model.Problem;
 import net.dvmn2.nbtmanagerplugin.model.Tab;
 import org.jetbrains.annotations.Nullable;
 
@@ -40,7 +41,8 @@ import java.util.Objects;
  *   VarInt setCount, DataEntry[] sets, VarInt removeCount, String[] removedKeys
  *
  * S2C result (dvmn2:nbtm_result)
- *   VarInt protocol, VarInt resultId, String detail
+ *   VarInt protocol, VarInt resultId, VarInt problemId (0 = none), VarInt argCount, String[argCount] args
+ *   (problemId is an EditProblem id; the args fill the placeholders of its message)
  *
  * C2S preview (dvmn2:nbtm_preview_req)
  *   VarInt protocol, VarInt requestId, VarInt count, { VarInt kind, String text }[]
@@ -112,12 +114,17 @@ public final class Packets {
         });
     }
 
-    /** Encodes an outcome; the detail is truncated to fit. */
-    public static byte[] result(EditResult result, String detail) {
+    /** Encodes an outcome with the reason of a rejection, if any. */
+    public static byte[] result(EditResult result, @Nullable Problem problem) {
         return Objects.requireNonNull(write(out -> {
             Wire.writeVarInt(out, Channels.PROTOCOL);
             Wire.writeVarInt(out, result.getId());
-            Wire.writeString(out, truncate(detail, Channels.MAX_DETAIL_BYTES / 4), Channels.MAX_DETAIL_BYTES);
+            Wire.writeVarInt(out, problem == null ? 0 : problem.code().getId());
+            List<String> args = problem == null ? List.of() : problem.args();
+            Wire.writeVarInt(out, args.size());
+            for (String arg : args) {
+                Wire.writeString(out, arg, Channels.MAX_PROBLEM_ARG_BYTES);
+            }
         }));
     }
 
@@ -428,9 +435,5 @@ public final class Packets {
             throw new IOException("Collection size out of range: " + count);
         }
         return count;
-    }
-
-    private static String truncate(String text, int maxChars) {
-        return text.length() <= maxChars ? text : text.substring(0, maxChars);
     }
 }

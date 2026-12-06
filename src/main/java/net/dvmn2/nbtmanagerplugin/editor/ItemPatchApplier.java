@@ -6,10 +6,12 @@ import net.dvmn2.nbtmanagerplugin.NBTManagerSettings;
 import net.dvmn2.nbtmanagerplugin.model.AttributeOperation;
 import net.dvmn2.nbtmanagerplugin.model.AttributeSlot;
 import net.dvmn2.nbtmanagerplugin.model.DataType;
+import net.dvmn2.nbtmanagerplugin.model.EditProblem;
 import net.dvmn2.nbtmanagerplugin.model.EditResult;
 import net.dvmn2.nbtmanagerplugin.model.GlintMode;
 import net.dvmn2.nbtmanagerplugin.model.ItemData;
 import net.dvmn2.nbtmanagerplugin.model.ItemPatch;
+import net.dvmn2.nbtmanagerplugin.model.Problem;
 import net.dvmn2.nbtmanagerplugin.model.Tab;
 import net.dvmn2.nbtmanagerplugin.util.KeyParser;
 import net.kyori.adventure.text.Component;
@@ -53,17 +55,17 @@ public final class ItemPatchApplier {
     /**
      * Result of applying a patch.
      *
-     * @param result outcome
-     * @param detail English description of the first problem, empty on success
+     * @param result  outcome
+     * @param problem the first problem found, null on success
      */
-    public record Outcome(EditResult result, String detail) {
+    public record Outcome(EditResult result, @Nullable Problem problem) {
 
         static Outcome success() {
-            return new Outcome(EditResult.SUCCESS, "");
+            return new Outcome(EditResult.SUCCESS, null);
         }
 
-        static Outcome invalid(String detail) {
-            return new Outcome(EditResult.INVALID_DATA, detail);
+        static Outcome invalid(Problem problem) {
+            return new Outcome(EditResult.INVALID_DATA, problem);
         }
     }
 
@@ -73,16 +75,16 @@ public final class ItemPatchApplier {
     /**
      * Applies the patch to {@code target}, which MUST be a copy of the player's item.
      *
-     * @return {@link EditResult#SUCCESS}, or {@link EditResult#INVALID_DATA} with the reason
+     * @return {@link EditResult#SUCCESS}, or {@link EditResult#INVALID_DATA} with the problem
      */
     public static Outcome apply(ItemStack target, ItemPatch patch, NBTManagerSettings settings) {
         ItemMeta meta = target.getItemMeta();
         ItemData data = patch.data();
         int mask = patch.sectionMask();
 
-        String error = null;
+        Problem error = null;
         if (Tab.GENERAL.isIn(mask) && data.general() != null) {
-            error = applyGeneral(meta, data.general(), settings);
+            error = applyGeneral(target, meta, data.general(), settings);
         }
         if (error == null && Tab.LORE.isIn(mask) && data.lore() != null) {
             error = applyLore(meta, data.lore(), settings);
@@ -112,14 +114,14 @@ public final class ItemPatchApplier {
 
     // ---------- General ----------
 
-    private static @Nullable String applyGeneral(ItemMeta meta, ItemData.General general,
+    private static @Nullable Problem applyGeneral(ItemStack target, ItemMeta meta, ItemData.General general,
             NBTManagerSettings settings) {
-        String error = checkText(general.itemName(), "item name", settings);
+        Problem error = checkText(general.itemName(), EditProblem.ITEM_NAME_TOO_LONG, settings);
         if (error != null) {
             return error;
         }
         applyItemName(meta, general, settings);
-        error = applyStackAndDurability(meta, general);
+        error = applyStackAndDurability(target, meta, general);
         if (error == null) {
             error = applyAppearance(meta, general);
         }
@@ -132,20 +134,31 @@ public final class ItemPatchApplier {
                 ? null : RichText.parse(itemName, RichText.Kind.ITEM_NAME, settings.stripDefaultItalic()));
     }
 
-    private static @Nullable String applyStackAndDurability(ItemMeta meta, ItemData.General general) {
+    /**
+     * Applies the stack size and the durability. The durability is applied only to an item that really has one:
+     * the {@code damageable} flag of the patch is the client's claim and is checked against the item.
+     *
+     * <p>A stack of damageable items shares one durability value in the game; the combination is allowed.
+     */
+    private static @Nullable Problem applyStackAndDurability(ItemStack target, ItemMeta meta,
+            ItemData.General general) {
         Integer maxStackSize = general.maxStackSize();
         if (maxStackSize != null && (maxStackSize < MIN_STACK_SIZE || maxStackSize > MAX_STACK_SIZE)) {
-            return "max stack size must be in " + MIN_STACK_SIZE + ".." + MAX_STACK_SIZE;
+            return Problem.of(EditProblem.STACK_SIZE_RANGE, MIN_STACK_SIZE, MAX_STACK_SIZE);
         }
         meta.setMaxStackSize(maxStackSize);
 
-        if (general.damageable() && meta instanceof Damageable durability) {
+        if (general.damageable() && meta instanceof Damageable durability && hasDurability(target, durability)) {
             Integer maxDamage = general.maxDamage();
             if (general.damage() < 0 || general.damage() > MAX_DURABILITY) {
-                return "damage must be in 0.." + MAX_DURABILITY;
+                return Problem.of(EditProblem.DAMAGE_RANGE, MAX_DURABILITY);
             }
             if (maxDamage != null && (maxDamage < 1 || maxDamage > MAX_DURABILITY)) {
-                return "max damage must be in 1.." + MAX_DURABILITY;
+                return Problem.of(EditProblem.MAX_DAMAGE_RANGE, MAX_DURABILITY);
+            }
+            int effectiveMax = maxDamage != null ? maxDamage : target.getType().getMaxDurability();
+            if (effectiveMax > 0 && general.damage() > effectiveMax) {
+                return Problem.of(EditProblem.DAMAGE_ABOVE_MAX, effectiveMax);
             }
             durability.setMaxDamage(maxDamage);
             durability.setDamage(general.damage());
@@ -153,12 +166,17 @@ public final class ItemPatchApplier {
         return null;
     }
 
-    private static @Nullable String applyAppearance(ItemMeta meta, ItemData.General general) {
+    /** Returns true if the item has a durability: by its type or by an explicit max damage. */
+    private static boolean hasDurability(ItemStack target, Damageable meta) {
+        return target.getType().getMaxDurability() > 0 || meta.hasMaxDamage();
+    }
+
+    private static @Nullable Problem applyAppearance(ItemMeta meta, ItemData.General general) {
         meta.setUnbreakable(general.unbreakable());
 
         GlintMode glint = GlintMode.fromId(general.glint());
         if (glint == null) {
-            return "unknown glint mode " + general.glint();
+            return Problem.of(EditProblem.GLINT_UNKNOWN, general.glint());
         }
         meta.setEnchantmentGlintOverride(switch (glint) {
             case DEFAULT -> null;
@@ -172,7 +190,7 @@ public final class ItemPatchApplier {
             try {
                 meta.setRarity(ItemRarity.valueOf(general.rarity().toUpperCase(Locale.ROOT)));
             } catch (IllegalArgumentException ex) {
-                return "unknown rarity '" + general.rarity() + "'";
+                return Problem.of(EditProblem.RARITY_UNKNOWN, general.rarity());
             }
         }
 
@@ -181,21 +199,21 @@ public final class ItemPatchApplier {
         } else {
             NamespacedKey model = KeyParser.parse(general.itemModel());
             if (model == null) {
-                return "invalid item model '" + general.itemModel() + "'";
+                return Problem.of(EditProblem.ITEM_MODEL_INVALID, general.itemModel());
             }
             meta.setItemModel(model);
         }
         return applyModelData(meta, general.modelData());
     }
 
-    private static @Nullable String applyModelData(ItemMeta meta, ItemData.@Nullable ModelData model) {
+    private static @Nullable Problem applyModelData(ItemMeta meta, ItemData.@Nullable ModelData model) {
         if (model == null || (model.floats().isEmpty() && model.flags().isEmpty() && model.strings().isEmpty())) {
             meta.setCustomModelDataComponent(null);
             return null;
         }
         for (float value : model.floats()) {
             if (!Float.isFinite(value)) {
-                return "custom model data floats must be finite";
+                return Problem.of(EditProblem.MODEL_FLOATS_NOT_FINITE);
             }
         }
         CustomModelDataComponent component = meta.getCustomModelDataComponent();
@@ -206,15 +224,15 @@ public final class ItemPatchApplier {
         return null;
     }
 
-    private static @Nullable String applyAmount(ItemStack target, int amount) {
+    private static @Nullable Problem applyAmount(ItemStack target, int amount) {
         if (amount == target.getAmount()) {
             return null;
         }
         if (amount < MIN_STACK_SIZE || amount > MAX_STACK_SIZE) {
-            return "amount must be in " + MIN_STACK_SIZE + ".." + MAX_STACK_SIZE;
+            return Problem.of(EditProblem.AMOUNT_RANGE, MIN_STACK_SIZE, MAX_STACK_SIZE);
         }
         if (amount > target.getMaxStackSize()) {
-            return "amount exceeds the max stack size (" + target.getMaxStackSize() + ")";
+            return Problem.of(EditProblem.AMOUNT_ABOVE_STACK, target.getMaxStackSize());
         }
         target.setAmount(amount);
         return null;
@@ -222,25 +240,25 @@ public final class ItemPatchApplier {
 
     // ---------- Lore ----------
 
-    private static @Nullable String applyLore(ItemMeta meta, ItemData.Lore section, NBTManagerSettings settings) {
+    private static @Nullable Problem applyLore(ItemMeta meta, ItemData.Lore section, NBTManagerSettings settings) {
         List<String> lines = section.lines();
         if (lines.size() > settings.maxLoreLines()) {
-            return "too many lore lines (max " + settings.maxLoreLines() + ")";
+            return Problem.of(EditProblem.LORE_TOO_MANY_LINES, settings.maxLoreLines());
         }
         String customName = section.customName();
-        String error = checkText(customName, "custom name", settings);
+        Problem error = checkText(customName, EditProblem.CUSTOM_NAME_TOO_LONG, settings);
         if (error != null) {
             return error;
         }
         for (String line : lines) {
-            error = checkText(line, "lore line", settings);
+            error = checkText(line, EditProblem.LORE_LINE_TOO_LONG, settings);
             if (error != null) {
                 return error;
             }
         }
         List<Component> lore = RichText.parseLore(lines, settings.stripDefaultItalic());
         if (lore.size() > settings.maxLoreLines()) {
-            return "too many lore lines after line breaks (max " + settings.maxLoreLines() + ")";
+            return Problem.of(EditProblem.LORE_TOO_MANY_LINES_AFTER_BREAKS, settings.maxLoreLines());
         }
         meta.displayName(customName == null
                 ? null : RichText.parse(customName, RichText.Kind.CUSTOM_NAME, settings.stripDefaultItalic()));
@@ -250,10 +268,10 @@ public final class ItemPatchApplier {
 
     // ---------- Enchantments ----------
 
-    private static @Nullable String applyEnchants(ItemStack target, ItemMeta meta, ItemData.Enchants enchants,
+    private static @Nullable Problem applyEnchants(ItemStack target, ItemMeta meta, ItemData.Enchants enchants,
             NBTManagerSettings settings) {
         Map<Enchantment, Integer> regular = new LinkedHashMap<>();
-        String error = collectEnchants(enchants.enchantments(), regular, settings);
+        Problem error = collectEnchants(enchants.enchantments(), regular, settings);
         if (error == null && !settings.allowUnsafeEnchantments()) {
             error = checkSafe(target, regular);
         }
@@ -266,6 +284,10 @@ public final class ItemPatchApplier {
         if (enchants.storedSupported() && meta instanceof EnchantmentStorageMeta storage) {
             Map<Enchantment, Integer> stored = new LinkedHashMap<>();
             error = collectEnchants(enchants.stored(), stored, settings);
+            if (error == null && !settings.allowUnsafeEnchantments()) {
+                // A book holds its enchantments for later: only the level and the conflicts are checked.
+                error = checkSafe(null, stored);
+            }
             if (error != null) {
                 return error;
             }
@@ -277,37 +299,42 @@ public final class ItemPatchApplier {
         return null;
     }
 
-    private static @Nullable String collectEnchants(List<ItemData.EnchantEntry> entries,
+    private static @Nullable Problem collectEnchants(List<ItemData.EnchantEntry> entries,
             Map<Enchantment, Integer> into, NBTManagerSettings settings) {
         for (ItemData.EnchantEntry entry : entries) {
             NamespacedKey key = KeyParser.parse(entry.key());
             Enchantment enchantment = key == null ? null : Registry.ENCHANTMENT.get(key);
             if (enchantment == null) {
-                return "unknown enchantment '" + entry.key() + "'";
+                return Problem.of(EditProblem.ENCHANT_UNKNOWN, entry.key());
             }
             if (entry.level() < 1 || entry.level() > settings.maxEnchantmentLevel()) {
-                return "enchantment level must be in 1.." + settings.maxEnchantmentLevel();
+                return Problem.of(EditProblem.ENCHANT_LEVEL_RANGE, settings.maxEnchantmentLevel());
             }
             if (into.put(enchantment, entry.level()) != null) {
-                return "duplicate enchantment '" + entry.key() + "'";
+                return Problem.of(EditProblem.ENCHANT_DUPLICATE, entry.key());
             }
         }
         return null;
     }
 
-    private static @Nullable String checkSafe(ItemStack target, Map<Enchantment, Integer> enchants) {
+    /**
+     * Checks vanilla limits: level, conflicts and, when {@code target} is given, whether the item can receive the
+     * enchantment.
+     */
+    private static @Nullable Problem checkSafe(@Nullable ItemStack target, Map<Enchantment, Integer> enchants) {
         List<Enchantment> chosen = new ArrayList<>(enchants.keySet());
         for (int i = 0; i < chosen.size(); i++) {
             Enchantment enchantment = chosen.get(i);
+            String name = enchantment.getKey().asString();
             if (enchants.get(enchantment) > enchantment.getMaxLevel()) {
-                return "level too high for " + enchantment.getKey().asString();
+                return Problem.of(EditProblem.ENCHANT_LEVEL_TOO_HIGH, name);
             }
-            if (!enchantment.canEnchantItem(target)) {
-                return enchantment.getKey().asString() + " cannot be applied to this item";
+            if (target != null && !enchantment.canEnchantItem(target)) {
+                return Problem.of(EditProblem.ENCHANT_NOT_APPLICABLE, name);
             }
             for (int j = i + 1; j < chosen.size(); j++) {
                 if (enchantment.conflictsWith(chosen.get(j))) {
-                    return enchantment.getKey().asString() + " conflicts with " + chosen.get(j).getKey().asString();
+                    return Problem.of(EditProblem.ENCHANT_CONFLICT, name, chosen.get(j).getKey().asString());
                 }
             }
         }
@@ -316,7 +343,7 @@ public final class ItemPatchApplier {
 
     // ---------- Attributes ----------
 
-    private static @Nullable String applyAttributes(ItemMeta meta, List<ItemData.AttributeEntry> entries) {
+    private static @Nullable Problem applyAttributes(ItemMeta meta, List<ItemData.AttributeEntry> entries) {
         if (entries.isEmpty()) {
             meta.setAttributeModifiers(null);
             return null;
@@ -329,12 +356,13 @@ public final class ItemPatchApplier {
             NamespacedKey id = KeyParser.parse(entry.id());
             AttributeOperation operation = AttributeOperation.fromId(entry.operation());
             AttributeSlot slot = AttributeSlot.fromWireName(entry.slot());
-            String error = checkAttribute(entry, attribute, id, operation, slot);
+            Problem error = checkAttribute(entry, attribute, id, operation, slot);
             if (error != null) {
                 return error;
             }
-            if (!seen.add(entry.attribute() + "|" + id.asString())) {
-                return "duplicate modifier '" + entry.id() + "' on " + entry.attribute();
+            // Both keys are normalised, so "attack_damage" and "minecraft:attack_damage" count as one.
+            if (!seen.add(attributeKey.asString() + "|" + id.asString())) {
+                return Problem.of(EditProblem.MODIFIER_DUPLICATE, id.asString(), attributeKey.asString());
             }
             modifiers.put(attribute, new AttributeModifier(id, entry.amount(), operation.toBukkit(),
                     slot.toBukkit()));
@@ -343,35 +371,35 @@ public final class ItemPatchApplier {
         return null;
     }
 
-    private static @Nullable String checkAttribute(ItemData.AttributeEntry entry, @Nullable Attribute attribute,
+    private static @Nullable Problem checkAttribute(ItemData.AttributeEntry entry, @Nullable Attribute attribute,
             @Nullable NamespacedKey id, @Nullable AttributeOperation operation, @Nullable AttributeSlot slot) {
         if (attribute == null) {
-            return "unknown attribute '" + entry.attribute() + "'";
+            return Problem.of(EditProblem.ATTRIBUTE_UNKNOWN, entry.attribute());
         }
         if (id == null) {
-            return "invalid modifier id '" + entry.id() + "'";
+            return Problem.of(EditProblem.MODIFIER_ID_INVALID, entry.id());
         }
         if (operation == null) {
-            return "unknown attribute operation " + entry.operation();
+            return Problem.of(EditProblem.OPERATION_UNKNOWN, entry.operation());
         }
         if (slot == null) {
-            return "unknown attribute slot '" + entry.slot() + "'";
+            return Problem.of(EditProblem.SLOT_UNKNOWN, entry.slot());
         }
         if (!Double.isFinite(entry.amount()) || Math.abs(entry.amount()) > MAX_ATTRIBUTE_AMOUNT) {
-            return "attribute amount must be within +-" + (long) MAX_ATTRIBUTE_AMOUNT;
+            return Problem.of(EditProblem.ATTRIBUTE_AMOUNT_RANGE, (long) MAX_ATTRIBUTE_AMOUNT);
         }
         return null;
     }
 
     // ---------- Tooltip ----------
 
-    private static @Nullable String applyTooltip(ItemMeta meta, ItemData.Tooltip tooltip) {
+    private static @Nullable Problem applyTooltip(ItemMeta meta, ItemData.Tooltip tooltip) {
         List<ItemFlag> flags = new ArrayList<>();
         for (String name : tooltip.flags()) {
             try {
                 flags.add(ItemFlag.valueOf(name));
             } catch (IllegalArgumentException ex) {
-                return "unknown item flag '" + name + "'";
+                return Problem.of(EditProblem.FLAG_UNKNOWN, name);
             }
         }
         for (ItemFlag flag : ItemFlag.values()) {
@@ -386,13 +414,13 @@ public final class ItemPatchApplier {
 
     // ---------- Persistent data ----------
 
-    private static @Nullable String applyData(ItemMeta meta, List<ItemData.DataEntry> entries,
+    private static @Nullable Problem applyData(ItemMeta meta, List<ItemData.DataEntry> entries,
             List<String> removed) {
         PersistentDataContainer container = meta.getPersistentDataContainer();
         for (String raw : removed) {
             NamespacedKey key = KeyParser.parse(raw);
             if (key == null) {
-                return "invalid data key '" + raw + "'";
+                return Problem.of(EditProblem.DATA_KEY_INVALID, raw);
             }
             container.remove(key);
         }
@@ -400,12 +428,12 @@ public final class ItemPatchApplier {
             NamespacedKey key = KeyParser.parse(entry.key());
             DataType type = DataType.fromId(entry.type());
             if (key == null) {
-                return "invalid data key '" + entry.key() + "'";
+                return Problem.of(EditProblem.DATA_KEY_INVALID, entry.key());
             }
             if (type == null) {
-                return "unknown data type " + entry.type();
+                return Problem.of(EditProblem.DATA_TYPE_UNKNOWN, entry.type());
             }
-            String error = setData(container, key, type, entry.value());
+            Problem error = setData(container, key, type, entry.value());
             if (error != null) {
                 return error;
             }
@@ -413,7 +441,7 @@ public final class ItemPatchApplier {
         return null;
     }
 
-    private static @Nullable String setData(PersistentDataContainer container, NamespacedKey key, DataType type,
+    private static @Nullable Problem setData(PersistentDataContainer container, NamespacedKey key, DataType type,
             String value) {
         String text = value.trim();
         try {
@@ -427,17 +455,18 @@ public final class ItemPatchApplier {
                 case BYTE -> container.set(key, PersistentDataType.BYTE, Byte.parseByte(text));
             }
         } catch (NumberFormatException ex) {
-            return "'" + value + "' is not a valid " + type.name().toLowerCase(Locale.ROOT)
-                    + " for " + key.asString();
+            return Problem.of(EditProblem.DATA_VALUE_INVALID, value, type.name().toLowerCase(Locale.ROOT),
+                    key.asString());
         }
         return null;
     }
 
     // ---------- Shared ----------
 
-    private static @Nullable String checkText(@Nullable String text, String what, NBTManagerSettings settings) {
+    private static @Nullable Problem checkText(@Nullable String text, EditProblem tooLong,
+            NBTManagerSettings settings) {
         if (text != null && text.length() > settings.maxTextLength()) {
-            return what + " is longer than " + settings.maxTextLength() + " characters";
+            return Problem.of(tooLong, settings.maxTextLength());
         }
         return null;
     }
