@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.minimessage.tag.standard.StandardTags;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -25,7 +26,13 @@ import java.util.Set;
  * A closing tag closes only its own tag ({@link TagNesting}), unlike plain MiniMessage, where it also closes the
  * tags opened after it.
  *
- * <p>Holds one piece of static mutable state, the configured parser, replaced by {@link #configure}.
+ * <p>Reading is more tolerant than writing: the serializer always understands {@code translatable} and
+ * {@code keybind} components, so an item that carries one can be opened whatever {@code settings.allowed-tags}
+ * says. Whether such a tag survives a save is still decided by the parser. A component that no tag can express is
+ * shown as its plain text.
+ *
+ * <p>Holds two pieces of static mutable state, the configured parser and serializer, replaced by
+ * {@link #configure}.
  */
 public final class RichText {
 
@@ -33,6 +40,9 @@ public final class RichText {
     private static final Map<String, TagResolver> CORE_TAGS = new LinkedHashMap<>();
     /** Tags that {@code settings.allowed-tags} can switch on. */
     private static final Map<String, TagResolver> OPTIONAL_TAGS = new LinkedHashMap<>();
+
+    /** Optional tags the serializer writes even when the parser does not understand them. */
+    private static final Set<String> READABLE_TAGS = Set.of("translatable", "keybind");
 
     static {
         CORE_TAGS.put("color", StandardTags.color());
@@ -55,6 +65,7 @@ public final class RichText {
     }
 
     private static volatile MiniMessage mm = build(Set.of());
+    private static volatile MiniMessage serializer = build(READABLE_TAGS);
     private static final String LINE_BREAK_TAG = "<br>";
     private static final String LINE_BREAK = "\n";
 
@@ -105,12 +116,26 @@ public final class RichText {
      * @param allowed names from {@link #optionalTags()}
      */
     public static void configure(Set<String> allowed) {
+        Set<String> readable = new LinkedHashSet<>(allowed);
+        readable.addAll(READABLE_TAGS);
         mm = build(allowed);
+        serializer = build(readable);
     }
 
-    /** Returns the parser and serializer configured by {@link #configure}. */
-    static MiniMessage minimessage() {
-        return mm;
+    /**
+     * Writes one component without children as editor text.
+     *
+     * <p>A component that no allowed tag can express (a selector, a score, NBT, or a style with events that are not
+     * allowed) is written as its escaped plain text instead of failing, because an item the editor cannot read
+     * cannot be opened at all.
+     */
+    static String serializeRun(Component run) {
+        try {
+            return serializer.serialize(run);
+        } catch (IllegalStateException ex) {
+            // MiniMessage reports a component that no tag claims with this exception; plain text is the fallback.
+            return serializer.escapeTags(PlainTextComponentSerializer.plainText().serialize(run));
+        }
     }
 
     private static MiniMessage build(Set<String> allowed) {

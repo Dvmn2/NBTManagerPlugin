@@ -40,7 +40,8 @@ public enum EditProblem {
     DATA_KEY_INVALID(31),
     DATA_TYPE_UNKNOWN(32),
     DATA_VALUE_INVALID(33),
-    TEXT_REJECTED(34);
+    TEXT_REJECTED(34),
+    ITEM_UNREADABLE(35);
 
     private final int id;
 

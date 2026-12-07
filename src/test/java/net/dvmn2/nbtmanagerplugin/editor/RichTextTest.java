@@ -79,6 +79,27 @@ class RichTextTest {
         assertFalse(RichText.optionalTags().contains("color"));
     }
 
+    @Test
+    void translatableNameCanBeReadWhenTheTagIsNotAllowed() {
+        Component name = Component.translatable("item.minecraft.iron_ingot").append(Component.text(" [Laptop]"));
+        String written = RichText.serialize(name, RichText.Kind.CUSTOM_NAME, true);
+        assertTrue(written.contains("item.minecraft.iron_ingot"), written);
+        assertTrue(written.endsWith(" [Laptop]"), written);
+    }
+
+    @Test
+    void translatableLoreLineCanBeRead() {
+        List<String> lines = LoreSerializer.serialize(List.of(Component.translatable("item.minecraft.stick")), true);
+        assertTrue(lines.get(0).contains("item.minecraft.stick"), lines.get(0));
+    }
+
+    @Test
+    void componentWithoutTagIsWrittenAsPlainText() {
+        Component selector = Component.selector("@p");
+        String written = RichText.serialize(selector, RichText.Kind.CUSTOM_NAME, true);
+        assertFalse(written.contains("<selector"), written);
+    }
+
     private static boolean hasClick(Component component) {
         if (component.clickEvent() != null) {
             return true;

@@ -48,6 +48,8 @@ public final class ItemEditManager {
     private final NBTManagerPlugin plugin;
     private final Supplier<NBTManagerSettings> settings;
     private final Map<UUID, Long> lastPreviewNanos = new HashMap<>();
+    /** Main thread only. */
+    private boolean snapshotFailureLogged;
 
     public ItemEditManager(NBTManagerPlugin plugin, Supplier<NBTManagerSettings> settings) {
         this.plugin = plugin;
@@ -85,6 +87,28 @@ public final class ItemEditManager {
                 current.maxLoreLines(), current.maxEnchantmentLevel()));
     }
 
+    /**
+     * Reads the item for the editor. A failure is answered to the player, because the mod waits for an answer and
+     * would otherwise block further requests until its timeout; it is logged only the first time.
+     *
+     * @return the data, or null if the item could not be read and the player was told so
+     */
+    private @Nullable ItemData readItem(Player player, ItemStack item, int slot) {
+        try {
+            return ItemSnapshotFactory.create(item, settings.get());
+        } catch (RuntimeException ex) {
+            // The item holds data from other plugins or datapacks that the snapshot code does not foresee.
+            if (!snapshotFailureLogged) {
+                snapshotFailureLogged = true;
+                plugin.getLogger().log(Level.WARNING, "Could not read the " + item.getType().getKey()
+                        + " in slot " + slot + " of " + player.getName() + " for the editor; further failures are not "
+                        + "logged", ex);
+            }
+            respond(player, EditResult.INVALID_DATA, Problem.of(EditProblem.ITEM_UNREADABLE), slot);
+            return null;
+        }
+    }
+
     /** Handles a request to open the editor on an inventory slot. */
     public void handleOpen(Player player, int slot) {
         EditResult gate = checkGate(player, slot, 0);
@@ -93,7 +117,10 @@ public final class ItemEditManager {
             return;
         }
         ItemStack item = player.getInventory().getItem(slot);
-        ItemData data = ItemSnapshotFactory.create(item, settings.get());
+        ItemData data = readItem(player, item, slot);
+        if (data == null) {
+            return;
+        }
         byte[] message = Packets.item(slot, ItemFingerprint.of(item), effectiveTabMask(player),
                 item.getType().getKey().asString(), ItemSnapshotFactory.allFlagNames(), data);
         if (message == null || !send(player, Channels.ITEM, message)) {

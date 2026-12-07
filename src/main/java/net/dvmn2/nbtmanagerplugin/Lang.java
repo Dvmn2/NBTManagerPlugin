@@ -173,6 +173,9 @@ public final class Lang {
         putProblem(EditProblem.TEXT_REJECTED,
                 "текст не удалось обработать: слишком сложная разметка",
                 "the text could not be processed: the markup is too complex");
+        putProblem(EditProblem.ITEM_UNREADABLE,
+                "предмет не удалось прочитать, подробности в журнале сервера",
+                "the item could not be read, see the server log");
         verify();
     }
 

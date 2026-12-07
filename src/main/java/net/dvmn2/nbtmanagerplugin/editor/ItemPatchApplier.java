@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -116,16 +117,26 @@ public final class ItemPatchApplier {
 
     private static @Nullable Problem applyGeneral(ItemStack target, ItemMeta meta, ItemData.General general,
             NBTManagerSettings settings) {
-        Problem error = checkText(general.itemName(), EditProblem.ITEM_NAME_TOO_LONG, settings);
-        if (error != null) {
-            return error;
+        // A name that the editor showed and the player did not touch stays exactly as stored: the text is only an
+        // approximation of components such as a translation key, and writing it back would lose them.
+        if (!isItemNameUnchanged(meta, general.itemName(), settings)) {
+            Problem error = checkText(general.itemName(), EditProblem.ITEM_NAME_TOO_LONG, settings);
+            if (error != null) {
+                return error;
+            }
+            applyItemName(meta, general, settings);
         }
-        applyItemName(meta, general, settings);
-        error = applyStackAndDurability(target, meta, general);
+        Problem error = applyStackAndDurability(target, meta, general);
         if (error == null) {
             error = applyAppearance(meta, general);
         }
         return error;
+    }
+
+    private static boolean isItemNameUnchanged(ItemMeta meta, @Nullable String edited, NBTManagerSettings settings) {
+        String stored = meta.hasItemName()
+                ? RichText.serialize(meta.itemName(), RichText.Kind.ITEM_NAME, settings.stripDefaultItalic()) : null;
+        return Objects.equals(stored, edited);
     }
 
     private static void applyItemName(ItemMeta meta, ItemData.General general, NBTManagerSettings settings) {
@@ -241,17 +252,38 @@ public final class ItemPatchApplier {
     // ---------- Lore ----------
 
     private static @Nullable Problem applyLore(ItemMeta meta, ItemData.Lore section, NBTManagerSettings settings) {
-        List<String> lines = section.lines();
+        Problem error = applyCustomName(meta, section.customName(), settings);
+        return error != null ? error : applyLoreLines(meta, section.lines(), settings);
+    }
+
+    /** Sets the custom name unless the text is the one the editor showed, see {@link #applyGeneral}. */
+    private static @Nullable Problem applyCustomName(ItemMeta meta, @Nullable String customName,
+            NBTManagerSettings settings) {
+        boolean strip = settings.stripDefaultItalic();
+        Component stored = meta.displayName();
+        String storedText = stored == null ? null : RichText.serialize(stored, RichText.Kind.CUSTOM_NAME, strip);
+        if (Objects.equals(storedText, customName)) {
+            return null;
+        }
+        Problem error = checkText(customName, EditProblem.CUSTOM_NAME_TOO_LONG, settings);
+        if (error == null) {
+            meta.displayName(customName == null
+                    ? null : RichText.parse(customName, RichText.Kind.CUSTOM_NAME, strip));
+        }
+        return error;
+    }
+
+    /** Sets the lore unless the lines are the ones the editor showed, see {@link #applyGeneral}. */
+    private static @Nullable Problem applyLoreLines(ItemMeta meta, List<String> lines, NBTManagerSettings settings) {
+        List<Component> stored = meta.lore();
+        if (lines.equals(stored == null ? List.of() : LoreSerializer.serialize(stored, settings.stripDefaultItalic()))) {
+            return null;
+        }
         if (lines.size() > settings.maxLoreLines()) {
             return Problem.of(EditProblem.LORE_TOO_MANY_LINES, settings.maxLoreLines());
         }
-        String customName = section.customName();
-        Problem error = checkText(customName, EditProblem.CUSTOM_NAME_TOO_LONG, settings);
-        if (error != null) {
-            return error;
-        }
         for (String line : lines) {
-            error = checkText(line, EditProblem.LORE_LINE_TOO_LONG, settings);
+            Problem error = checkText(line, EditProblem.LORE_LINE_TOO_LONG, settings);
             if (error != null) {
                 return error;
             }
@@ -260,8 +292,6 @@ public final class ItemPatchApplier {
         if (lore.size() > settings.maxLoreLines()) {
             return Problem.of(EditProblem.LORE_TOO_MANY_LINES_AFTER_BREAKS, settings.maxLoreLines());
         }
-        meta.displayName(customName == null
-                ? null : RichText.parse(customName, RichText.Kind.CUSTOM_NAME, settings.stripDefaultItalic()));
         meta.lore(lore.isEmpty() ? null : lore);
         return null;
     }
