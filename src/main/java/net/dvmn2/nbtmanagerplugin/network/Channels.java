@@ -9,7 +9,7 @@ package net.dvmn2.nbtmanagerplugin.network;
 public final class Channels {
 
     /** Protocol version; the first field of every message. */
-    public static final int PROTOCOL = 5;
+    public static final int PROTOCOL = 6;
 
     /** S2C: editor availability and limits. */
     public static final String HELLO = "dvmn2:nbtm_hello";
@@ -60,6 +60,18 @@ public final class Channels {
     public static final int MAX_ENCHANT_LEVEL = 255;
     /** Highest player inventory slot index (off hand). */
     public static final int MAX_SLOT = 40;
+    /** Largest number of potion effects of one potion, stew or consume effect. */
+    public static final int MAX_EFFECTS = 32;
+    /** Largest number of consume effects of one item. */
+    public static final int MAX_CONSUME_EFFECTS = 16;
+    /** Largest number of firework explosions on one rocket. */
+    public static final int MAX_EXPLOSIONS = 32;
+    /** Largest number of colors in one firework color list. */
+    public static final int MAX_FIREWORK_COLORS = 32;
+    /** Largest number of banner patterns. */
+    public static final int MAX_PATTERNS = 32;
+    /** Largest number of slot fingerprints in an item message: every inventory slot. */
+    public static final int MAX_SLOT_FINGERPRINTS = MAX_SLOT + 1;
 
     private Channels() {
     }

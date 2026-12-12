@@ -4,7 +4,10 @@ Paper plugin that lets administrators edit items from their creative inventory i
 
 ## Features
 - Edit item name, amount, durability, unbreakable, enchantment glint, rarity, item model and custom model data
-- Edit custom name and lore, enchantments (and stored enchantments on books), attribute modifiers, tooltip visibility and persistent data entries
+- Edit custom name and lore, enchantments (and stored enchantments on books), attribute modifiers, tooltip visibility and style, and persistent data entries
+- Edit repair cost, dye color and armor trim
+- Edit potions, suspicious stew, written books, heads, compasses, goat horns, axolotl and tropical fish buckets, fireworks, banners and shields
+- Edit the equippable, food, consumable, use remainder and spear components, including removing what an item type has by default
 - Separate permission for every editor tab
 - Editing works only for players in creative mode
 - Edits are validated on the server; an item that changed while the editor was open is not overwritten
@@ -37,6 +40,10 @@ Paper plugin that lets administrators edit items from their creative inventory i
 | `nbtmanager.edit.attributes` | op | Edit attribute modifiers |
 | `nbtmanager.edit.tooltip` | op | Edit tooltip visibility |
 | `nbtmanager.edit.data` | op | Edit persistent data entries |
+| `nbtmanager.edit.special` | op | Edit potions, books, heads, compasses, fireworks, banners and other special items |
+| `nbtmanager.edit.equipment` | op | Edit the equippable component |
+| `nbtmanager.edit.food` | op | Edit food, consumable and use remainder components |
+| `nbtmanager.edit.weapon` | op | Edit spear (kinetic and piercing weapon) components |
 | `nbtmanager.admin` | op | All of the above |
 
 A player sees only the tabs whose `nbtmanager.edit.*` permission they have, and only if they also have `nbtmanager.use`.
@@ -96,7 +103,10 @@ All rights reserved.
 
 ### Возможности
 - Имя предмета, количество, прочность, неразрушимость, свечение, редкость, модель предмета и данные модели
-- Название и описание, зачарования (и хранимые зачарования книг), модификаторы атрибутов, скрытие подсказки и записи постоянных данных
+- Название и описание, зачарования (и хранимые зачарования книг), модификаторы атрибутов, скрытие и стиль подсказки, записи постоянных данных
+- Стоимость ремонта, цвет окраски и отделка брони
+- Зелья, подозрительное рагу, подписанные книги, головы, компасы, козьи рога, вёдра с аксолотлем и рыбой, фейерверки, баннеры и щиты
+- Компоненты экипировки, еды, употребления, остатка после использования и копья, включая удаление того, что есть у типа предмета по умолчанию
 - Отдельное право на каждую вкладку редактора
 - Редактирование только в творческом режиме
 - Сервер проверяет все правки; предмет, изменившийся при открытом редакторе, не перезаписывается
@@ -129,6 +139,10 @@ All rights reserved.
 | `nbtmanager.edit.attributes` | op | Модификаторы атрибутов |
 | `nbtmanager.edit.tooltip` | op | Видимость подсказки |
 | `nbtmanager.edit.data` | op | Записи постоянных данных |
+| `nbtmanager.edit.special` | op | Зелья, книги, головы, компасы, фейерверки, баннеры и другие особые предметы |
+| `nbtmanager.edit.equipment` | op | Компонент экипировки |
+| `nbtmanager.edit.food` | op | Еда, употребление и остаток после использования |
+| `nbtmanager.edit.weapon` | op | Компоненты копья (кинетический и колющий) |
 | `nbtmanager.admin` | op | Всё перечисленное |
 
 Игрок видит только те вкладки, на которые у него есть право `nbtmanager.edit.*`, и только при наличии `nbtmanager.use`.

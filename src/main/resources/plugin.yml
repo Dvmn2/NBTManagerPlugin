@@ -33,6 +33,18 @@ permissions:
   nbtmanager.edit.data:
     description: Edit persistent data entries of an item
     default: op
+  nbtmanager.edit.special:
+    description: Edit properties of special items such as potions, books, heads, compasses, fireworks and banners
+    default: op
+  nbtmanager.edit.equipment:
+    description: Edit the equippable component of an item
+    default: op
+  nbtmanager.edit.food:
+    description: Edit the food, consumable and use remainder components of an item
+    default: op
+  nbtmanager.edit.weapon:
+    description: Edit the kinetic and piercing weapon components of an item
+    default: op
   nbtmanager.admin:
     description: All administrative NBTManager permissions
     default: op
@@ -45,3 +57,7 @@ permissions:
       nbtmanager.edit.attributes: true
       nbtmanager.edit.tooltip: true
       nbtmanager.edit.data: true
+      nbtmanager.edit.special: true
+      nbtmanager.edit.equipment: true
+      nbtmanager.edit.food: true
+      nbtmanager.edit.weapon: true

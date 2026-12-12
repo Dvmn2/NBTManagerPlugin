@@ -10,6 +10,7 @@ import net.dvmn2.nbtmanagerplugin.model.ItemData;
 import net.dvmn2.nbtmanagerplugin.model.ItemPatch;
 import net.dvmn2.nbtmanagerplugin.model.PreviewRequest;
 import net.dvmn2.nbtmanagerplugin.model.Problem;
+import net.dvmn2.nbtmanagerplugin.model.SlotFingerprint;
 import net.dvmn2.nbtmanagerplugin.model.Tab;
 import net.dvmn2.nbtmanagerplugin.network.Channels;
 import net.dvmn2.nbtmanagerplugin.network.Packets;
@@ -122,10 +123,29 @@ public final class ItemEditManager {
             return;
         }
         byte[] message = Packets.item(slot, ItemFingerprint.of(item), effectiveTabMask(player),
-                item.getType().getKey().asString(), ItemSnapshotFactory.allFlagNames(), data);
+                item.getType().getKey().asString(), ItemSnapshotFactory.allFlagNames(),
+                slotFingerprints(player, slot), data);
         if (message == null || !send(player, Channels.ITEM, message)) {
             respond(player, EditResult.INVALID_DATA, Problem.of(EditProblem.TOO_LARGE), slot);
         }
+    }
+
+    /**
+     * Fingerprints the other inventory slots so that the editor can name an item as the use remainder. Only players
+     * who may edit the Food tab get them; fingerprinting every slot is wasted work for the others.
+     */
+    private List<SlotFingerprint> slotFingerprints(Player player, int openedSlot) {
+        if (!Tab.FOOD.isIn(effectiveTabMask(player))) {
+            return List.of();
+        }
+        List<SlotFingerprint> fingerprints = new ArrayList<>();
+        for (int slot = FIRST_SLOT; slot <= Channels.MAX_SLOT; slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (slot != openedSlot && stack != null && !stack.getType().isAir()) {
+                fingerprints.add(new SlotFingerprint(slot, ItemFingerprint.of(stack)));
+            }
+        }
+        return fingerprints;
     }
 
     /** Handles a save request: validates it, fires the event and stores the edited item. */
@@ -257,7 +277,7 @@ public final class ItemEditManager {
     /** Applies a patch; markup that breaks the parser is reported as a rejected text instead of an exception. */
     private ItemPatchApplier.Outcome applyGuarded(Player player, ItemStack edited, ItemPatch patch) {
         try {
-            return ItemPatchApplier.apply(edited, patch, settings.get());
+            return ItemPatchApplier.apply(edited, patch, settings.get(), player.getInventory());
         } catch (RuntimeException | StackOverflowError ex) {
             // See renderGuarded: the patch holds a player's text.
             logRejectedText(player, ex);

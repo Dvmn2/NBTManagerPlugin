@@ -15,6 +15,7 @@ import net.dvmn2.nbtmanagerplugin.model.Problem;
 import net.dvmn2.nbtmanagerplugin.model.Tab;
 import net.dvmn2.nbtmanagerplugin.util.KeyParser;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Color;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
@@ -23,10 +24,18 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemRarity;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.ArmorMeta;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.inventory.meta.Repairable;
 import org.bukkit.inventory.meta.components.CustomModelDataComponent;
+import org.bukkit.inventory.meta.trim.ArmorTrim;
+import org.bukkit.inventory.meta.trim.TrimMaterial;
+import org.bukkit.inventory.meta.trim.TrimPattern;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.Nullable;
@@ -39,6 +48,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Validates an {@link ItemPatch} and applies it to a copy of an item. Main thread only.
@@ -52,6 +62,8 @@ public final class ItemPatchApplier {
     private static final int MAX_STACK_SIZE = 99;
     private static final int MAX_DURABILITY = 10_000_000;
     private static final double MAX_ATTRIBUTE_AMOUNT = 1_000_000.0;
+    private static final int MAX_REPAIR_COST = 1_000_000;
+    private static final int MAX_RGB = 0xFFFFFF;
 
     /**
      * Result of applying a patch.
@@ -74,11 +86,13 @@ public final class ItemPatchApplier {
     }
 
     /**
-     * Applies the patch to {@code target}, which MUST be a copy of the player's item.
+     * Applies the patch to {@code target}, which MUST be a copy of the player's item taken from slot
+     * {@code patch.slot()} of {@code inventory}; the inventory is read to find the item a use remainder is copied from.
      *
      * @return {@link EditResult#SUCCESS}, or {@link EditResult#INVALID_DATA} with the problem
      */
-    public static Outcome apply(ItemStack target, ItemPatch patch, NBTManagerSettings settings) {
+    public static Outcome apply(ItemStack target, ItemPatch patch, NBTManagerSettings settings,
+            PlayerInventory inventory) {
         ItemMeta meta = target.getItemMeta();
         ItemData data = patch.data();
         int mask = patch.sectionMask();
@@ -102,15 +116,42 @@ public final class ItemPatchApplier {
         if (error == null && Tab.DATA.isIn(mask)) {
             error = applyData(meta, data.data(), data.dataRemoved());
         }
+        if (error == null && Tab.SPECIAL.isIn(mask) && data.special() != null) {
+            error = SpecialWriter.apply(target, meta, data.special());
+        }
+        List<Consumer<ItemStack>> components = new ArrayList<>();
+        if (error == null) {
+            error = prepareComponents(target, patch, inventory, components);
+        }
         if (error != null) {
             return Outcome.invalid(error);
         }
 
         target.setItemMeta(meta);
+        // Components are changed after the meta is stored, because storing a meta rewrites the components it covers.
+        components.forEach(change -> change.accept(target));
         if (Tab.GENERAL.isIn(mask) && data.general() != null) {
             error = applyAmount(target, data.general().amount());
         }
         return error == null ? Outcome.success() : Outcome.invalid(error);
+    }
+
+    /** Validates the sections that edit data components and collects their changes. */
+    private static @Nullable Problem prepareComponents(ItemStack target, ItemPatch patch, PlayerInventory inventory,
+            List<Consumer<ItemStack>> changes) {
+        ItemData data = patch.data();
+        int mask = patch.sectionMask();
+        Problem error = null;
+        if (Tab.EQUIPMENT.isIn(mask) && data.equipment() != null) {
+            error = ComponentWriter.equipment(data.equipment(), changes);
+        }
+        if (error == null && Tab.FOOD.isIn(mask) && data.food() != null) {
+            error = ComponentWriter.food(data.food(), target, inventory, patch.slot(), changes);
+        }
+        if (error == null && Tab.WEAPON.isIn(mask) && data.weapon() != null) {
+            error = ComponentWriter.weapon(data.weapon(), changes);
+        }
+        return error;
     }
 
     // ---------- General ----------
@@ -130,7 +171,67 @@ public final class ItemPatchApplier {
         if (error == null) {
             error = applyAppearance(meta, general);
         }
+        if (error == null) {
+            error = applyRepairCost(meta, general.repairCost());
+        }
+        if (error == null) {
+            error = applyColor(meta, general.color());
+        }
+        if (error == null) {
+            error = applyTrim(meta, general.trim());
+        }
         return error;
+    }
+
+    /** Sets the repair cost; a cost that equals the stored one is not written, so no component appears. */
+    private static @Nullable Problem applyRepairCost(ItemMeta meta, int cost) {
+        if (!(meta instanceof Repairable repairable) || cost == repairable.getRepairCost()) {
+            return null;
+        }
+        if (cost < 0 || cost > MAX_REPAIR_COST) {
+            return Problem.of(EditProblem.REPAIR_COST_RANGE, MAX_REPAIR_COST);
+        }
+        repairable.setRepairCost(cost);
+        return null;
+    }
+
+    /** Dyes leather armor or a potion; a color that is not present removes the dye. */
+    private static @Nullable Problem applyColor(ItemMeta meta, ItemData.@Nullable ColorEntry color) {
+        if (color == null || !(meta instanceof LeatherArmorMeta || meta instanceof PotionMeta)) {
+            return null;
+        }
+        if (color.present() && (color.rgb() < 0 || color.rgb() > MAX_RGB)) {
+            return Problem.of(EditProblem.COLOR_RANGE);
+        }
+        Color value = color.present() ? Color.fromRGB(color.rgb()) : null;
+        if (meta instanceof LeatherArmorMeta leather) {
+            leather.setColor(value);
+        } else {
+            ((PotionMeta) meta).setColor(value);
+        }
+        return null;
+    }
+
+    private static @Nullable Problem applyTrim(ItemMeta meta, ItemData.@Nullable TrimEntry trim) {
+        if (trim == null || !(meta instanceof ArmorMeta armor)) {
+            return null;
+        }
+        if (!trim.present()) {
+            armor.setTrim(null);
+            return null;
+        }
+        NamespacedKey materialKey = KeyParser.parse(trim.material());
+        TrimMaterial material = materialKey == null ? null : Registry.TRIM_MATERIAL.get(materialKey);
+        if (material == null) {
+            return Problem.of(EditProblem.TRIM_MATERIAL_UNKNOWN, trim.material());
+        }
+        NamespacedKey patternKey = KeyParser.parse(trim.pattern());
+        TrimPattern pattern = patternKey == null ? null : Registry.TRIM_PATTERN.get(patternKey);
+        if (pattern == null) {
+            return Problem.of(EditProblem.TRIM_PATTERN_UNKNOWN, trim.pattern());
+        }
+        armor.setTrim(new ArmorTrim(material, pattern));
+        return null;
     }
 
     private static boolean isItemNameUnchanged(ItemMeta meta, @Nullable String edited, NBTManagerSettings settings) {
@@ -439,6 +540,15 @@ public final class ItemPatchApplier {
             meta.addItemFlags(flag);
         }
         meta.setHideTooltip(tooltip.hideTooltip());
+        if (tooltip.style().isEmpty()) {
+            meta.setTooltipStyle(null);
+            return null;
+        }
+        NamespacedKey style = KeyParser.parse(tooltip.style());
+        if (style == null) {
+            return Problem.of(EditProblem.KEY_INVALID, tooltip.style());
+        }
+        meta.setTooltipStyle(style);
         return null;
     }
 

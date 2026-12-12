@@ -9,7 +9,7 @@ import java.util.List;
  *
  * <p>A snapshot sent to the client has every section filled and an empty {@code dataRemoved}.
  * A patch received from the client fills only the sections whose tab bit is set in its section mask;
- * the other sections hold empty defaults and MUST NOT be read.
+ * the other sections hold empty defaults (null for the object sections) and MUST NOT be read.
  *
  * @param general      general properties
  * @param lore         custom name and lore lines
@@ -18,6 +18,10 @@ import java.util.List;
  * @param tooltip      tooltip visibility
  * @param data         persistent data entries to set (snapshot: all listed entries)
  * @param dataRemoved  persistent data keys to remove (patch only)
+ * @param special      properties of special item types
+ * @param equipment    the equippable component
+ * @param food         the food, consumable and use remainder components
+ * @param weapon       the kinetic and piercing weapon components
  */
 public record ItemData(
         @Nullable General general,
@@ -26,7 +30,11 @@ public record ItemData(
         List<AttributeEntry> attributes,
         @Nullable Tooltip tooltip,
         List<DataEntry> data,
-        List<String> dataRemoved) {
+        List<String> dataRemoved,
+        @Nullable SpecialData special,
+        @Nullable EquipmentData equipment,
+        @Nullable FoodData food,
+        @Nullable WeaponData weapon) {
 
     /**
      * General item properties.
@@ -42,6 +50,9 @@ public record ItemData(
      * @param rarity       lowercase rarity name, empty for the item default
      * @param itemModel    item model key, empty for the item default
      * @param modelData    custom model data values, or null when absent
+     * @param repairCost   anvil repair cost
+     * @param color        dye color, or null when the item cannot be dyed
+     * @param trim         armor trim, or null when the item cannot have one
      */
     public record General(
             @Nullable String itemName,
@@ -54,7 +65,29 @@ public record ItemData(
             int glint,
             String rarity,
             String itemModel,
-            @Nullable ModelData modelData) {
+            @Nullable ModelData modelData,
+            int repairCost,
+            @Nullable ColorEntry color,
+            @Nullable TrimEntry trim) {
+    }
+
+    /**
+     * Dye color of leather armor or a potion.
+     *
+     * @param present whether the item has a color of its own
+     * @param rgb     the color, meaningful only when present
+     */
+    public record ColorEntry(boolean present, int rgb) {
+    }
+
+    /**
+     * Armor trim.
+     *
+     * @param present  whether the item is trimmed
+     * @param material trim material key, empty when not present
+     * @param pattern  trim pattern key, empty when not present
+     */
+    public record TrimEntry(boolean present, String material, String pattern) {
     }
 
     /**
@@ -101,8 +134,9 @@ public record ItemData(
      *
      * @param hideTooltip whether the whole tooltip is hidden
      * @param flags       enabled {@code ItemFlag} names
+     * @param style       tooltip style key, empty for the default style
      */
-    public record Tooltip(boolean hideTooltip, List<String> flags) {
+    public record Tooltip(boolean hideTooltip, List<String> flags, String style) {
     }
 
     /**

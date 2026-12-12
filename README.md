@@ -67,17 +67,17 @@ public void onEdit(PlayerItemEditEvent event) {
 ```
 
 ## Protocol
-Current protocol version: 5 (version 4 sent an English text as the reason of a rejection; version 5 sends a numeric `EditProblem` id and its values, so each side translates it itself). The format of every message is documented in the Javadoc of `Packets`.
+Current protocol version: 6 (version 4 sent an English text as the reason of a rejection; version 5 sends a numeric `EditProblem` id and its values, so each side translates it itself; version 6 adds the Special, Equipment, Food and Weapon sections, the repair cost, dye color and armor trim in General, the tooltip style, and the inventory slot fingerprints of the item message). The format of every message is documented in the Javadoc of `Packets`.
 
 | Channel | Direction | Protocol | Purpose |
 |---|---|---|---|
-| `dvmn2:nbtm_hello` | S2C | 5 | permitted tabs and limits (visual only) |
-| `dvmn2:nbtm_open` | C2S | 5 | open the editor on a slot |
-| `dvmn2:nbtm_item` | S2C | 5 | full item snapshot |
-| `dvmn2:nbtm_save` | C2S | 5 | edited sections |
-| `dvmn2:nbtm_result` | S2C | 5 | outcome of open or save, with the reason of a rejection |
-| `dvmn2:nbtm_preview_req` | C2S | 5 | request to render editor text |
-| `dvmn2:nbtm_preview_res` | S2C | 5 | rendered text as component JSON |
+| `dvmn2:nbtm_hello` | S2C | 6 | permitted tabs and limits (visual only) |
+| `dvmn2:nbtm_open` | C2S | 6 | open the editor on a slot |
+| `dvmn2:nbtm_item` | S2C | 6 | full item snapshot |
+| `dvmn2:nbtm_save` | C2S | 6 | edited sections |
+| `dvmn2:nbtm_result` | S2C | 6 | outcome of open or save, with the reason of a rejection |
+| `dvmn2:nbtm_preview_req` | C2S | 6 | request to render editor text |
+| `dvmn2:nbtm_preview_res` | S2C | 6 | rendered text as component JSON |
 
 A message with another protocol number is ignored (`fine` log on the server). Any format change bumps `Channels.PROTOCOL` here and `NBTManagerProtocol.PROTOCOL` in the mod.
 
@@ -100,6 +100,10 @@ A message with another protocol number is ignored (`fine` log on the server). An
 - Attribute modifiers set through the editor replace the item's default attributes, as in vanilla.
 - A successful edit writes one `info` line when `settings.log-edits` is true. This is a deliberate exception to the "no per-player log noise" rule: edits are rare administrator actions.
 - The `nbtmanager.edit.data` permission lets a player overwrite the persistent data of other plugins on an item (for example tokens or markers); give it only to administrators.
+- The Equipment, Food and Weapon tabs edit data components through Paper's data component API, which Paper marks as experimental; the plugin targets Paper 1.21.11 and may need changes with a new Paper version. Each component has three states (`ComponentMode`): following the item type (`resetData`), custom (`setData`) and removed (`unsetData`), so an item can lose a component its type has by default. The components are changed after the meta is stored, because storing a meta rewrites the components it covers.
+- The use remainder is copied from an inventory slot, never sent by the client. The item message lists the fingerprint of every other slot (only for players with `nbtmanager.edit.food`); a save names a slot and its fingerprint, and the server refuses with `REMAINDER_CHANGED` when the slot holds something else now, and with `REMAINDER_SLOT_INVALID` for an empty slot or the edited one.
+- The Special tab is read from the meta type of the item (potion, suspicious stew, written book, head, compass, goat horn, axolotl and tropical fish bucket, firework rocket and star, banner and shield); a part the item does not support is null and ignored in a patch. A head owner is a player name or a UUID and is stored as an unresolved profile; an owner that was not changed is not written back, so a resolved profile keeps its textures. A compass target is a world key and block coordinates; the world must exist on the server.
+- Dye color works on leather armor (`LeatherArmorMeta`) and potions; wolf armor and other dyeable items are not covered yet. Repair cost is written only when it differs from the stored one.
 - Permission checks are repeated on every request; the `hello` message is only a hint for the client.
 - Network packages `network` and `editor` are not in the layout of STYLE.md section 3.1; they group the protocol and the item logic.
 

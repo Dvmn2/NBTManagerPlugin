@@ -15,10 +15,15 @@ import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ArmorMeta;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.inventory.meta.Repairable;
 import org.bukkit.inventory.meta.components.CustomModelDataComponent;
+import org.bukkit.inventory.meta.trim.ArmorTrim;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.Nullable;
@@ -57,9 +62,14 @@ public final class ItemSnapshotFactory {
                 lore(meta, strip),
                 enchants(meta),
                 attributes(meta),
-                new ItemData.Tooltip(meta.isHideTooltip(), flags(meta)),
+                new ItemData.Tooltip(meta.isHideTooltip(), flags(meta),
+                        meta.hasTooltipStyle() ? meta.getTooltipStyle().asString() : ""),
                 data(meta),
-                List.of());
+                List.of(),
+                SpecialReader.read(item, meta),
+                ComponentReader.equipment(item),
+                ComponentReader.food(item),
+                ComponentReader.weapon(item));
     }
 
     private static ItemData.General general(ItemStack item, ItemMeta meta, boolean strip) {
@@ -80,7 +90,35 @@ public final class ItemSnapshotFactory {
                 damageable, damage, maxDamage, meta.isUnbreakable(), glint(meta).getId(),
                 meta.hasRarity() ? meta.getRarity().name().toLowerCase(Locale.ROOT) : "",
                 meta.hasItemModel() ? meta.getItemModel().asString() : "",
-                modelData(meta));
+                modelData(meta),
+                meta instanceof Repairable repairable ? repairable.getRepairCost() : 0,
+                color(meta),
+                trim(meta));
+    }
+
+    /** Returns the dye color of leather armor or a potion, or null for an item that cannot have one. */
+    private static ItemData.@Nullable ColorEntry color(ItemMeta meta) {
+        if (meta instanceof LeatherArmorMeta leather) {
+            return leather.isDyed() ? new ItemData.ColorEntry(true, leather.getColor().asRGB())
+                    : new ItemData.ColorEntry(false, 0);
+        }
+        if (meta instanceof PotionMeta potion) {
+            return potion.hasColor() ? new ItemData.ColorEntry(true, potion.getColor().asRGB())
+                    : new ItemData.ColorEntry(false, 0);
+        }
+        return null;
+    }
+
+    private static ItemData.@Nullable TrimEntry trim(ItemMeta meta) {
+        if (!(meta instanceof ArmorMeta armor)) {
+            return null;
+        }
+        ArmorTrim trim = armor.hasTrim() ? armor.getTrim() : null;
+        if (trim == null) {
+            return new ItemData.TrimEntry(false, "", "");
+        }
+        return new ItemData.TrimEntry(true, trim.getMaterial().getKey().asString(),
+                trim.getPattern().getKey().asString());
     }
 
     private static GlintMode glint(ItemMeta meta) {

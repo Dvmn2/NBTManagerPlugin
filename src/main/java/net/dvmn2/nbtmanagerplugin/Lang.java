@@ -176,6 +176,117 @@ public final class Lang {
         putProblem(EditProblem.ITEM_UNREADABLE,
                 "предмет не удалось прочитать, подробности в журнале сервера",
                 "the item could not be read, see the server log");
+        putProblem(EditProblem.REPAIR_COST_RANGE,
+                "стоимость ремонта должна быть от 0 до <a0>",
+                "the repair cost must be in 0..<a0>");
+        putProblem(EditProblem.COLOR_RANGE,
+                "цвет должен быть в пределах от 0 до 16777215",
+                "the color must be in 0..16777215");
+        putProblem(EditProblem.TRIM_MATERIAL_UNKNOWN,
+                "неизвестный материал отделки «<a0>»",
+                "unknown trim material '<a0>'");
+        putProblem(EditProblem.TRIM_PATTERN_UNKNOWN,
+                "неизвестный узор отделки «<a0>»",
+                "unknown trim pattern '<a0>'");
+        putProblem(EditProblem.KEY_INVALID,
+                "некорректный идентификатор «<a0>»",
+                "invalid identifier '<a0>'");
+        putProblem(EditProblem.EFFECT_UNKNOWN,
+                "неизвестный эффект «<a0>»",
+                "unknown effect '<a0>'");
+        putProblem(EditProblem.EFFECT_DURATION_RANGE,
+                "длительность эффекта должна быть -1 (бесконечно) или от 1 до <a0> тиков",
+                "the effect duration must be -1 (infinite) or 1..<a0> ticks");
+        putProblem(EditProblem.EFFECT_AMPLIFIER_RANGE,
+                "усиление эффекта должно быть от 0 до <a0>",
+                "the effect amplifier must be in 0..<a0>");
+        putProblem(EditProblem.POTION_TYPE_UNKNOWN,
+                "неизвестный тип зелья «<a0>»",
+                "unknown potion type '<a0>'");
+        putProblem(EditProblem.BOOK_TITLE_TOO_LONG,
+                "название книги длиннее <a0> символов",
+                "the book title is longer than <a0> characters");
+        putProblem(EditProblem.BOOK_AUTHOR_TOO_LONG,
+                "имя автора книги длиннее <a0> символов",
+                "the book author is longer than <a0> characters");
+        putProblem(EditProblem.BOOK_GENERATION_UNKNOWN,
+                "неизвестное поколение книги «<a0>»",
+                "unknown book generation '<a0>'");
+        putProblem(EditProblem.SKULL_OWNER_INVALID,
+                "владелец головы должен быть ником (до 16 символов: буквы, цифры, _) или UUID, получено «<a0>»",
+                "the head owner must be a player name (up to 16 letters, digits or _) or a UUID, got '<a0>'");
+        putProblem(EditProblem.COMPASS_WORLD_UNKNOWN,
+                "мир «<a0>» не найден на сервере",
+                "the world '<a0>' does not exist on this server");
+        putProblem(EditProblem.COMPASS_POSITION_RANGE,
+                "координаты цели компаса должны быть в пределах ±<a0>",
+                "the compass target coordinates must be within +-<a0>");
+        putProblem(EditProblem.INSTRUMENT_UNKNOWN,
+                "неизвестный инструмент «<a0>»",
+                "unknown instrument '<a0>'");
+        putProblem(EditProblem.AXOLOTL_VARIANT_UNKNOWN,
+                "неизвестный вид аксолотля «<a0>»",
+                "unknown axolotl variant '<a0>'");
+        putProblem(EditProblem.FISH_PATTERN_UNKNOWN,
+                "неизвестный узор рыбы «<a0>»",
+                "unknown fish pattern '<a0>'");
+        putProblem(EditProblem.DYE_COLOR_UNKNOWN,
+                "неизвестный цвет красителя «<a0>»",
+                "unknown dye color '<a0>'");
+        putProblem(EditProblem.FIREWORK_POWER_RANGE,
+                "сила фейерверка должна быть от 0 до <a0>",
+                "the firework power must be in 0..<a0>");
+        putProblem(EditProblem.FIREWORK_TYPE_UNKNOWN,
+                "неизвестная форма взрыва «<a0>»",
+                "unknown explosion shape '<a0>'");
+        putProblem(EditProblem.BANNER_PATTERN_UNKNOWN,
+                "неизвестный узор баннера «<a0>»",
+                "unknown banner pattern '<a0>'");
+        putProblem(EditProblem.EQUIP_SLOT_UNKNOWN,
+                "неизвестный слот экипировки «<a0>»",
+                "unknown equipment slot '<a0>'");
+        putProblem(EditProblem.ENTITY_TYPE_UNKNOWN,
+                "неизвестный тип существа «<a0>»",
+                "unknown entity type '<a0>'");
+        putProblem(EditProblem.NUTRITION_RANGE,
+                "сытность должна быть от 0 до <a0>",
+                "the nutrition must be in 0..<a0>");
+        putProblem(EditProblem.SATURATION_RANGE,
+                "насыщение должно быть в пределах ±<a0>",
+                "the saturation must be within +-<a0>");
+        putProblem(EditProblem.CONSUME_SECONDS_RANGE,
+                "время употребления должно быть от 0 до <a0> секунд",
+                "the consume time must be in 0..<a0> seconds");
+        putProblem(EditProblem.ANIMATION_UNKNOWN,
+                "неизвестная анимация употребления «<a0>»",
+                "unknown use animation '<a0>'");
+        putProblem(EditProblem.CONSUME_EFFECT_UNKNOWN,
+                "неизвестный вид эффекта употребления <a0>",
+                "unknown consume effect kind <a0>");
+        putProblem(EditProblem.PROBABILITY_RANGE,
+                "вероятность должна быть от 0 до 1",
+                "the probability must be in 0..1");
+        putProblem(EditProblem.TELEPORT_DIAMETER_RANGE,
+                "дальность телепортации должна быть от 0 до <a0>",
+                "the teleport range must be in 0..<a0>");
+        putProblem(EditProblem.REMAINDER_MISSING,
+                "остаток после использования не выбран",
+                "no item is chosen as the use remainder");
+        putProblem(EditProblem.REMAINDER_SLOT_INVALID,
+                "из этого слота нельзя взять остаток: он пуст или это редактируемый предмет",
+                "the use remainder cannot be taken from this slot: it is empty or it holds the edited item");
+        putProblem(EditProblem.REMAINDER_CHANGED,
+                "предмет, выбранный как остаток, изменился. Откройте редактор заново",
+                "the item chosen as the use remainder has changed. Open the editor again");
+        putProblem(EditProblem.KINETIC_TICKS_RANGE,
+                "число тиков должно быть от 0 до <a0>",
+                "the tick count must be in 0..<a0>");
+        putProblem(EditProblem.KINETIC_NUMBER_RANGE,
+                "число должно быть конечным и в пределах ±<a0>",
+                "the number must be finite and within +-<a0>");
+        putProblem(EditProblem.COMPONENT_MODE_UNKNOWN,
+                "неизвестное состояние компонента <a0>",
+                "unknown component state <a0>");
         verify();
     }
 

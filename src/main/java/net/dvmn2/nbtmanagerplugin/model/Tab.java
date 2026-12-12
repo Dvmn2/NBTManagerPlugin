@@ -9,7 +9,11 @@ public enum Tab {
     ENCHANTMENTS(2, Permissions.EDIT_ENCHANTMENTS),
     ATTRIBUTES(3, Permissions.EDIT_ATTRIBUTES),
     TOOLTIP(4, Permissions.EDIT_TOOLTIP),
-    DATA(5, Permissions.EDIT_DATA);
+    DATA(5, Permissions.EDIT_DATA),
+    SPECIAL(6, Permissions.EDIT_SPECIAL),
+    EQUIPMENT(7, Permissions.EDIT_EQUIPMENT),
+    FOOD(8, Permissions.EDIT_FOOD),
+    WEAPON(9, Permissions.EDIT_WEAPON);
 
     private static final int ALL_MASK = (1 << values().length) - 1;
 

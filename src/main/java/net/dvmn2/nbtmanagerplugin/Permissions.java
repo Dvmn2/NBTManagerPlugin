@@ -11,6 +11,10 @@ public final class Permissions {
     public static final String EDIT_ATTRIBUTES = "nbtmanager.edit.attributes";
     public static final String EDIT_TOOLTIP = "nbtmanager.edit.tooltip";
     public static final String EDIT_DATA = "nbtmanager.edit.data";
+    public static final String EDIT_SPECIAL = "nbtmanager.edit.special";
+    public static final String EDIT_EQUIPMENT = "nbtmanager.edit.equipment";
+    public static final String EDIT_FOOD = "nbtmanager.edit.food";
+    public static final String EDIT_WEAPON = "nbtmanager.edit.weapon";
 
     private Permissions() {
     }
